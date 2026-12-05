@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>קדם חתונה — ניהול לו"ז</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700;900&family=Heebo:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<section id="auth-screen" class="screen active">
+    <div class="auth-bg">
+        <div class="auth-card">
+            <div class="brand">
+                <div class="brand-mark">✦</div>
+                <h1>קדם חתונה</h1>
+                <p>הדרך שלך אל החופה, מסודרת</p>
+            </div>
+
+            <div class="tabs">
+                <button class="tab active" data-tab="login">התחברות</button>
+                <button class="tab" data-tab="register">הרשמה</button>
+            </div>
+
+            <form id="login-form" class="form active">
+                <label>
+                    <span>דואר אלקטרוני</span>
+                    <input type="email" name="email" required placeholder="sara@demo.com">
+                </label>
+                <label>
+                    <span>סיסמה</span>
+                    <div class="password-field">
+                        <input type="password" name="password" required placeholder="••••••••" autocomplete="current-password">
+                        <button type="button" class="pw-toggle" data-pw-toggle aria-label="הצגת סיסמה" title="הצגת סיסמה">👁</button>
+                    </div>
+                </label>
+                <label class="remember-row">
+                    <input type="checkbox" name="remember" checked>
+                    <span>הישארי מחוברת במכשיר הזה</span>
+                </label>
+                <button type="submit" class="btn-primary">כניסה</button>
+                <div class="hint">משתמש דמו: sara@demo.com / Bride123!</div>
+            </form>
+
+            <form id="register-form" class="form">
+                <label>
+                    <span>שם מלא</span>
+                    <input type="text" name="fullName" required minlength="2">
+                </label>
+                <label>
+                    <span>דואר אלקטרוני</span>
+                    <input type="email" name="email" required>
+                </label>
+                <label>
+                    <span>סיסמה</span>
+                    <div class="password-field">
+                        <input type="password" name="password" required minlength="6" autocomplete="new-password">
+                        <button type="button" class="pw-toggle" data-pw-toggle aria-label="הצגת סיסמה" title="הצגת סיסמה">👁</button>
+                    </div>
+                </label>
+                <label>
+                    <span>אני</span>
+                    <select name="role" id="role-select">
+                        <option value="1">כלה</option>
+                        <option value="2">בעלת מקצוע</option>
+                    </select>
+                </label>
+                <label class="bride-only">
+                    <span>תאריך אירוסין</span>
+                    <input type="date" name="engagementDate">
+                </label>
+                <label class="bride-only">
+                    <span>תאריך חתונה</span>
+                    <input type="date" name="weddingDate">
+                </label>
+                <button type="submit" class="btn-primary">יצירת חשבון</button>
+            </form>
+        </div>
+    </div>
+</section>
+
+<section id="app-screen" class="screen">
+    <header class="topbar">
+        <div class="topbar-brand">
+            <span class="brand-mark">✦</span>
+            <span>קדם חתונה</span>
+        </div>
+        <div class="topbar-right">
+            <span id="user-name" class="user-chip" hidden></span>
+            <button id="logout-btn" class="btn-ghost">יציאה</button>
+        </div>
+    </header>
+
+    <nav class="nav">
+        <button class="nav-btn active" data-view="tasks">המשימות שלי</button>
+        <button class="nav-btn" data-view="calendar">לוח שנה</button>
+        <button class="nav-btn" data-view="archive">ארכיון</button>
+        <button class="nav-btn" data-view="book">קביעת פגישה</button>
+        <button class="nav-btn" data-view="slots">ניהול סלוטים</button>
+        <button class="nav-btn" data-view="admin">ניהול בעלות מקצוע</button>
+        <button class="nav-btn" data-view="reminders">תזכורות</button>
+    </nav>
+
+    <main id="view-tasks" class="view active">
+        <section id="wedding-hero" class="wedding-hero" hidden>
+            <div class="hero-main">
+                <span class="hero-eyebrow">הדרך אל החופה</span>
+                <div class="hero-count">
+                    <strong id="hero-days">—</strong>
+                    <span>ימים</span>
+                </div>
+                <p id="hero-date" class="hero-date"></p>
+            </div>
+            <div class="hero-progress">
+                <div class="hero-progress-head">
+                    <span id="hero-percent">0%</span>
+                    <span id="hero-passed" class="muted"></span>
+                </div>
+                <div class="hero-bar"><span id="hero-bar-fill"></span></div>
+                <div class="hero-stats">
+                    <div><b id="hero-total">—</b><span>ימים בסך הכל</span></div>
+                    <div><b id="hero-left">—</b><span>נותרו</span></div>
+                </div>
+            </div>
+        </section>
+
+        <div class="view-head">
+            <h2>המשימות שלי</h2>
+            <button id="add-task-btn" class="btn-primary">＋ משימה חדשה</button>
+        </div>
+        <div id="task-list" class="task-grid"></div>
+        <div class="pager">
+            <button id="prev-page" class="btn-ghost">הקודם</button>
+            <span id="page-info"></span>
+            <button id="next-page" class="btn-ghost">הבא</button>
+        </div>
+    </main>
+
+    <main id="view-book" class="view">
+        <div class="view-head">
+            <h2>קביעת פגישה</h2>
+        </div>
+        <div class="book-layout">
+            <aside class="book-panel">
+                <label>
+                    <span>בחרי משימה</span>
+                    <select id="task-select"></select>
+                </label>
+                <button id="search-slots-btn" class="btn-primary">חיפוש זמינות</button>
+            </aside>
+            <div id="slots-panel" class="slots-panel">
+                <p class="empty">בחרי משימה ולחצי על חיפוש זמינות</p>
+            </div>
+        </div>
+    </main>
+    
+    <main id="view-reminders" class="view">
+        <div class="view-head">
+            <h2>תזכורות קרובות</h2>
+            <button id="add-reminder-btn" class="btn-primary">＋ תזכורת חדשה</button>
+        </div>
+        <div id="reminders-list" class="task-grid"></div>
+    </main>
+
+    <main id="view-calendar" class="view">
+        <div class="view-head">
+            <h2>לוח שנה</h2>
+            <div class="cal-nav">
+                <button id="cal-prev" class="btn-ghost" aria-label="חודש קודם">‹</button>
+                <span id="cal-title"></span>
+                <button id="cal-next" class="btn-ghost" aria-label="חודש הבא">›</button>
+            </div>
+        </div>
+        <div class="cal-legend">
+            <span><i class="dot pending"></i> ממתין</span>
+            <span><i class="dot progress"></i> בתהליך</span>
+            <span><i class="dot done"></i> הושלם</span>
+            <span><i class="dot overdue"></i> באיחור</span>
+        </div>
+        <div id="calendar-grid" class="calendar-grid"></div>
+        <div id="calendar-day-panel" class="cal-day-panel"></div>
+    </main>
+
+    <main id="view-archive" class="view">
+        <div class="view-head">
+            <h2>ארכיון — משימות שהושלמו</h2>
+        </div>
+        <p class="view-sub">המשימות לא נמחקו. הן מוסתרות מהרשימה הראשית ומופיעות כאן ובלוח השנה.</p>
+        <div id="archive-list" class="task-grid"></div>
+    </main>
+
+    <main id="view-slots" class="view">
+        <div class="view-head">
+            <h2>ניהול סלוטים</h2>
+            <div class="slot-actions">
+                <button id="new-slot-btn" class="btn-primary">＋ סלוט חדש</button>
+                <button id="block-day-btn" class="btn-ghost">🚫 חסימת יום</button>
+            </div>
+        </div>
+        <p class="view-sub">רק בעלת מקצוע או מנהל רואים את המסך הזה. סלוט שנתפס מוצג עם שם הכלה.</p>
+        <div id="slot-list" class="task-grid"></div>
+    </main>
+
+    <main id="view-admin" class="view">
+        <div class="view-head">
+            <h2>ניהול בעלות מקצוע</h2>
+            <div class="slot-actions">
+                <button id="admin-new-slot-btn" class="btn-primary" disabled>＋ סלוט חדש</button>
+                <button id="admin-block-day-btn" class="btn-ghost" disabled>🚫 חסימת יום</button>
+            </div>
+        </div>
+        <p class="view-sub">
+            מנהל מערכת: בחרי בעלת מקצוע כדי לנהל את הזמינות שלה.
+        </p>
+
+        <div class="admin-layout">
+            <aside class="admin-panel">
+                <label>
+                    <span>בחרי בעלת מקצוע</span>
+                    <select id="admin-vendor-select" aria-label="בחירת בעלת מקצוע"></select>
+                </label>
+                <div id="admin-vendor-info" class="admin-vendor-info" hidden></div>
+            </aside>
+
+            <section class="admin-slots">
+                <div class="admin-slots-head">
+                    <span id="admin-slots-count" class="muted"></span>
+                    <div class="admin-filter" role="tablist" aria-label="סינון סלוטים">
+                        <button class="filter-chip active" data-filter="all" role="tab">הכל</button>
+                        <button class="filter-chip" data-filter="Available" role="tab">פנוי</button>
+                        <button class="filter-chip" data-filter="Booked" role="tab">תפוס</button>
+                        <button class="filter-chip" data-filter="Blocked" role="tab">חסום</button>
+                    </div>
+                </div>
+                <div id="admin-slot-list" class="task-grid" aria-live="polite"></div>
+            </section>
+        </div>
+    </main>
+
+<dialog id="admin-slot-dialog" class="dialog">
+    <form id="admin-slot-form" method="dialog">
+        <h3>סלוט חדש</h3>
+        <p class="view-sub">יוצר סלוט אצל הספק הנבחר. לא ניתן ליצור סלוט שחופף לסלוט קיים.</p>
+        <label>
+            <span>תאריך</span>
+            <input type="date" name="date" required>
+        </label>
+        <label>
+            <span>שעת התחלה</span>
+            <input type="time" name="startTime" value="09:00" required>
+        </label>
+        <label>
+            <span>שעת סיום</span>
+            <input type="time" name="endTime" value="11:00" required>
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">שמירה</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="admin-block-dialog" class="dialog">
+    <form id="admin-block-form" method="dialog">
+        <h3>חסימת יום שלם</h3>
+        <p class="view-sub">הסלוטים הפנויים בתאריך זה יימחקו. סלוטים תפוסים לא נמחקים.</p>
+        <label>
+            <span>תאריך לחסימה</span>
+            <input type="date" name="blockDate" required>
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">חסימה</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="task-dialog" class="dialog">
+    <form id="task-form" method="dialog">
+        <h3>משימה חדשה</h3>
+        <label>
+            <span>כותרת</span>
+            <input type="text" name="title" required minlength="2" maxlength="200">
+        </label>
+        <label>
+            <span>משך (שעות)</span>
+            <input type="number" name="estimatedHours" min="1" max="24" value="2" required>
+        </label>
+        <label>
+            <span>תאריך יעד</span>
+            <input type="date" name="dueDate" required>
+        </label>
+        <label>
+            <span>חלק יום מועדף</span>
+            <select name="preferredPartOfDay">
+                <option value="1">בוקר</option>
+                <option value="2">צהריים</option>
+                <option value="3">אחר הצהריים</option>
+                <option value="4">ערב</option>
+            </select>
+        </label>
+        <label>
+    <span>שעה מועדפת (אופציונלי)</span>
+    <input type="time" name="preferredHour">
+</label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">שמירה</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="reminder-dialog" class="dialog">
+    <form id="reminder-form" method="dialog">
+        <h3>תזכורת חדשה</h3>
+        <label>
+            <span>תוכן התזכורת</span>
+            <input type="text" name="message" required minlength="2" maxlength="300">
+        </label>
+        <label>
+            <span>מועד התזכורת</span>
+            <input type="datetime-local" name="remindAtUtc" required>
+        </label>
+        <label>
+            <span>משימה מקושרת (אופציונלי)</span>
+            <select name="taskId">
+                <option value="">ללא</option>
+            </select>
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">שמירה</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="slot-dialog" class="dialog">
+    <form id="slot-form" method="dialog">
+        <h3>סלוט חדש</h3>
+        <label>
+            <span>תאריך</span>
+            <input type="date" name="date" required>
+        </label>
+        <label>
+            <span>שעת התחלה</span>
+            <input type="time" name="startTime" value="09:00" required>
+        </label>
+        <label>
+            <span>שעת סיום</span>
+            <input type="time" name="endTime" value="11:00" required>
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">שמירה</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="block-dialog" class="dialog">
+    <form id="block-form" method="dialog">
+        <h3>חסימת יום שלם</h3>
+        <p class="view-sub">יום חסום לא יוצג לכלות כזמין. סלוטים פנויים באותו יום יימחקו.</p>
+        <label>
+            <span>תאריך לחסימה</span>
+            <input type="date" name="blockDate" required>
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-close>ביטול</button>
+            <button type="submit" class="btn-primary">חסימה</button>
+        </div>
+    </form>
+</dialog>
+
+</section>
+
+<!-- דיאלוג אישור כללי — מחליף את confirm() הגולמי של הדפדפן -->
+<dialog id="confirm-dialog" class="dialog confirm-dialog">
+    <form method="dialog">
+        <h3 id="confirm-title">אישור</h3>
+        <p id="confirm-message" class="view-sub"></p>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-confirm-cancel>ביטול</button>
+            <button type="button" class="btn-danger" data-confirm-ok>אישור</button>
+        </div>
+    </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script src="config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

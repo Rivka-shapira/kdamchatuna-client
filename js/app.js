@@ -1,0 +1,744 @@
+document.addEventListener('DOMContentLoaded', () => {
+
+    const $ = s => document.querySelector(s);
+    const $$ = s => document.querySelectorAll(s);
+
+    let currentUser = Api.user();
+    let page = 1;
+    let totalPages = 1;
+    const PAGE_SIZE = 5;
+
+    const toast = (msg, type = '') => {
+        const el = $('#toast');
+        el.textContent = msg;
+        el.className = 'toast show ' + type;
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.className = 'toast', 3600);
+    };
+
+    const fmtDate = iso => new Date(iso).toLocaleDateString('he-IL',
+        { weekday: 'short', day: 'numeric', month: 'long' });
+    const fmtTime = iso => new Date(iso).toLocaleTimeString('he-IL',
+        { hour: '2-digit', minute: '2-digit' });
+    const fmtDateTime = iso => `${fmtDate(iso)} · ${fmtTime(iso)}`;
+
+    const partLabel = p => ({ Morning: 'בוקר', Noon: 'צהריים', Afternoon: 'אחר הצהריים', Evening: 'ערב' }[p] || p);
+    const statusLabel = s => ({
+        Pending: 'ממתין', InProgress: 'בתהליך', Completed: 'הושלם', Cancelled: 'בוטל'
+    }[s] || s);
+    const statusClass = s => ({ Pending: '', InProgress: 'progress', Completed: 'done', Cancelled: 'cancelled' }[s] || '');
+    const isCompleted = s => s === 'Completed';
+
+    // "היום" לפי שעון ישראל — לא UTC. בצהריים UTC הזמן כבר יום אחר.
+    const localDateKey = (y, m, d) =>
+        `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const todayKey = () => {
+        const n = new Date(Date.now() + new Date().getTimezoneOffset() * 60000);
+        return localDateKey(n.getFullYear(), n.getMonth(), n.getDate());
+    };
+
+    // DateOnly מהשרת מגיע כ-"2026-12-09". new Date() על זה מפרש UTC וגורר הזזה של יום.
+    const dateOnlyKey = iso => String(iso || '').slice(0, 10);
+
+    const esc = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+
+    const showScreen = id => {
+        $$('.screen').forEach(s => s.classList.remove('active'));
+        $(`#${id}`).classList.add('active');
+    };
+
+    // ===== Auth =====
+    // "הצג סיסמה" — לכל שדה סיסמה בכל אתר.
+    $$('[data-pw-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = btn.parentElement.querySelector('input');
+            if (!input) return;
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            btn.classList.toggle('is-on', show);
+            btn.setAttribute('aria-label', show ? 'הסתרת סיסמה' : 'הצגת סיסמה');
+            btn.setAttribute('title', show ? 'הסתרת סיסמה' : 'הצגת סיסמה');
+        });
+    });
+
+    $('#login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        // "הישארי מחוברת": אם מסומן — הטוקן נשמר ב-localStorage (ברירת מחדל).
+        // אם לא — ב-sessionStorage ונמחק בסגירת הכרטיסייה/דפדפן.
+        Api.useRemember(f.get('remember') === 'on');
+        try {
+            const res = await Api.post('/auth/login', { email: f.get('email'), password: f.get('password') });
+            Api.saveAuth(res);
+            currentUser = res;
+            enterApp();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // תאריכי החתונה נדרשים רק לכלה — מוסתרים לבעלת מקצוע
+    const syncBrideFields = () => {
+        const isBride = $('#role-select').value === '1';
+        $$('.bride-only').forEach(el => {
+            el.style.display = isBride ? '' : 'none';
+            const input = el.querySelector('input');
+            if (input) input.required = isBride;
+        });
+    };
+    $('#role-select').addEventListener('change', syncBrideFields);
+    syncBrideFields();
+
+    $('#register-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const role = parseInt(f.get('role'), 10);
+        const payload = {
+            fullName: f.get('fullName'),
+            email: f.get('email'),
+            password: f.get('password'),
+            role
+        };
+        // שדות DateOnly נשלחים כ-"YYYY-MM-DD" — בדיוק מה ש-System.Text.Json מצפה לו
+        if (role === 1) {
+            payload.engagementDate = f.get('engagementDate');
+            payload.weddingDate = f.get('weddingDate');
+        }
+
+        try {
+            const res = await Api.post('/auth/register', payload);
+            Api.saveAuth(res);
+            currentUser = res;
+            // "ברוכה הבאה" רק לכלה; לבעלת מקצוע — ברכה ניטרלית.
+            toast(res.role === 'Bride' ? 'ברוכה הבאה!' : 'החשבון נוצר בהצלחה', 'success');
+            enterApp();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+
+    $('#logout-btn').addEventListener('click', () => { Api.clearAuth(); window.location.reload(); });
+
+    $$('.tab').forEach(t => t.addEventListener('click', () => {
+        $$('.tab').forEach(x => x.classList.remove('active'));
+        $$('.form').forEach(x => x.classList.remove('active'));
+        t.classList.add('active');
+        $(`#${t.dataset.tab}-form`).classList.add('active');
+    }));
+
+    // ===== Navigation =====
+    $$('.nav-btn').forEach(b => b.addEventListener('click', () => {
+        $$('.nav-btn').forEach(x => x.classList.remove('active'));
+        $$('.view').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        $(`#view-${b.dataset.view}`).classList.add('active');
+        if (b.dataset.view === 'tasks') { loadHero(); loadTasks(); }
+        if (b.dataset.view === 'book') loadTaskOptions();
+        if (b.dataset.view === 'reminders') loadReminders();
+        if (b.dataset.view === 'calendar') loadCalendar();
+        if (b.dataset.view === 'archive') loadArchive();
+        if (b.dataset.view === 'slots') loadSlots();
+    }));
+
+    // ===== Calendar =====
+    let calCursor = new Date();          // החודש המוצג
+    let calInitialized = false;          // רק בכניסה הראשונה קופצים לחודש של המשימה הבאה
+    let calTasks = [];                   // כל המשימות של החודש (כולל שהושלמו)
+
+    const startOfMonth = d => new Date(d.getFullYear(), d.getMonth(), 1);
+    const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+    const lastDayOfMonth = d => new Date(d.getFullYear(), d.getMonth() + 1, 0);
+
+    async function loadCalendar() {
+        const grid = $('#calendar-grid');
+        grid.innerHTML = '<p class="empty">טוען…</p>';
+        $('#calendar-day-panel').innerHTML = '';
+
+        // בכניסה הראשונה — דלג לחודש שבו יש עבודה. חודש נוכחי ריק נראה כמו באג.
+        if (!calInitialized) {
+            calInitialized = true;
+            try {
+                const upcoming = await Api.get('/tasks/calendar?statuses=Pending,InProgress');
+                if (upcoming.length) {
+                    const next = dateOnlyKey(upcoming[0].dueDate);
+                    const [y, m] = next.split('-').map(Number);
+                    const month = new Date(y, m - 1, 1);
+                    const today = new Date();
+                    // רק אם המשימה הבאה בחודש אחר — ולא אם היא כבר כאן
+                    if (month.getFullYear() !== today.getFullYear() ||
+                        month.getMonth() !== today.getMonth()) {
+                        calCursor = month;
+                    }
+                }
+            } catch { /* נופלים חזרה לחודש הנוכחי */ }
+        }
+
+        const first = startOfMonth(calCursor);
+        const last = lastDayOfMonth(first);
+        const from = localDateKey(first.getFullYear(), first.getMonth(), 1);
+        const to = localDateKey(last.getFullYear(), last.getMonth(), last.getDate());
+
+        $('#cal-title').textContent = first.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+
+        try {
+            // statuses חסר → כל הסטטוסים, כולל שהושלמו. זה כל ההבדל בין
+            // הרשימה הראשית (בלי ארכיון) לבין הלוח.
+            calTasks = await Api.get(`/tasks/calendar?from=${from}&to=${to}`);
+            renderCalendar(first, last);
+        } catch (e) {
+            grid.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+        }
+    }
+
+    function renderCalendar(first, last) {
+        const grid = $('#calendar-grid');
+        const byDay = {};
+        calTasks.forEach(t => {
+            const k = dateOnlyKey(t.dueDate);
+            (byDay[k] ||= []).push(t);
+        });
+
+        // שבוע מתחיל בראשון (0). משבצות ריקות לפני היום הראשון.
+        const lead = first.getDay();
+        const daysInMonth = last.getDate();
+        const today = todayKey();
+        const cells = [];
+
+        // כותרות ימים. הקונטיינר dir=rtl, ולכן העמודה הראשונה היא הימנית ביותר —
+        // ראשון צריך להיות ראשון ברשימה כדי להופיע מימין.
+        const dow = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+        cells.push(...dow.map(d => `<div class="cal-dow">${d}</div>`));
+
+        for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell cal-blank"></div>');
+
+        for (let d = 1; d <= daysInMonth; d++) {
+            const key = localDateKey(first.getFullYear(), first.getMonth(), d);
+            const items = byDay[key] || [];
+            const overdue = items.some(t => t.isOverdue);
+            const done = items.length > 0 && items.every(t => isCompleted(t.status));
+
+            cells.push(`
+                <button class="cal-cell ${key === today ? 'cal-today' : ''}
+                        ${overdue ? 'cal-overdue' : ''} ${done ? 'cal-done' : ''}"
+                        data-cal-day="${key}">
+                    <span class="cal-num">${d}</span>
+                    ${items.length ? `<span class="cal-count">${items.length}</span>` : ''}
+                    ${items.slice(0, 2).map(t =>
+                        `<span class="cal-dot ${statusClass(t.status)} ${t.isOverdue ? 'overdue' : ''}"></span>`
+                    ).join('')}
+                </button>`);
+        }
+
+        grid.innerHTML = cells.join('');
+        $$('[data-cal-day]').forEach(cell =>
+            cell.addEventListener('click', () => showDay(cell.dataset.calDay, byDay[cell.dataset.calDay] || [])));
+    }
+
+    // "2026-12-09" ← "יום רביעי, 9 בדצמבר 2026"
+    function prettyDay(key) {
+        if (!key) return '';
+        const [y, m, d] = String(key).split('-').map(Number);
+        if (!y || !m || !d) return String(key);
+        return new Date(y, m - 1, d).toLocaleDateString('he-IL', {
+            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+        });
+    }
+
+    function showDay(key, items) {
+        const panel = $('#calendar-day-panel');
+        if (!items.length) {
+            panel.innerHTML = `<h3>${esc(prettyDay(key))}</h3><p class="empty">אין משימות ביום זה.</p>`;
+            return;
+        }
+
+        panel.innerHTML = `
+            <h3>${esc(prettyDay(key))} · ${items.length === 1 ? 'משימה אחת' : `${items.length} משימות`}</h3>
+            ${items.map(t => `
+                <div class="task-card ${isCompleted(t.status) ? 'done' : ''} ${t.isOverdue ? 'overdue' : ''}">
+                    <div class="task-info">
+                        <h4>${esc(t.title)}</h4>
+                        <div class="task-meta">
+                            <span>${t.estimatedHours} שעות</span>
+                            <span>${partLabel(t.preferredPartOfDay)}</span>
+                        </div>
+                    </div>
+                    <div class="task-side">
+                        <span class="badge ${statusClass(t.status)}">${statusLabel(t.status)}</span>
+                        ${!isCompleted(t.status)
+                            ? `<button class="btn-ghost" data-cal-done="${t.id}">השלמה</button>` : ''}
+                    </div>
+                </div>`).join('')}`;
+
+        $$('[data-cal-done]').forEach(btn => btn.addEventListener('click', async () => {
+            const ok = await window.confirmAction({
+                title: 'סימון משימה כהושלמה',
+                message: 'המשימה תעבור לארכיון. תוכלי למצוא אותה שם תמיד.',
+                confirmLabel: 'השלמה',
+                danger: false
+            });
+            if (!ok) return;
+            btn.disabled = true;
+            try {
+                await Api.patch(`/tasks/${btn.dataset.calDone}/status`, { status: 3 });
+                toast('המשימה הושלמה והועברה לארכיון', 'success');
+                loadCalendar();
+            } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+        }));
+    }
+
+    $('#cal-prev').addEventListener('click', () => { calCursor = addMonths(calCursor, -1); loadCalendar(); });
+    $('#cal-next').addEventListener('click', () => { calCursor = addMonths(calCursor, 1); loadCalendar(); });
+
+    // ===== Archive =====
+    async function loadArchive() {
+        const box = $('#archive-list');
+        box.innerHTML = '<p class="empty">טוען…</p>';
+        try {
+            const items = await Api.get('/tasks/calendar?statuses=Completed');
+            if (!items.length) {
+                box.innerHTML = '<p class="empty">הארכיון ריק. משימה שתסומן כ"הושלמה" תופיע כאן.</p>';
+                return;
+            }
+            // ה-API מחזיר בסדר עולה לפי DueDate — האחרונות (החדשות) קודם בארכיון
+            box.innerHTML = items
+                .slice()
+                .reverse()
+                .map(t => `
+                <div class="task-card done">
+                    <div class="task-info">
+                        <h3>${esc(t.title)}</h3>
+                        <div class="task-meta">
+                            <span>${fmtDate(t.dueDate)}</span>
+                            <span>${t.estimatedHours} שעות</span>
+                        </div>
+                    </div>
+                    <div class="task-side">
+                        <span class="badge done">הושלם</span>
+                    </div>
+                </div>`).join('');
+        } catch (e) {
+            box.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+        }
+    }
+
+    // ===== לוח מחוונים — "הדרך אל החופה" =====
+    async function loadHero() {
+        const hero = $('#wedding-hero');
+        if (!hero || heroLoaded) return;
+        try {
+            const w = await Api.get('/weddings/mine');
+            if (!w) { hero.hidden = true; return; }
+
+            heroLoaded = true;
+            hero.hidden = false;
+            const days = w.daysUntilWedding;
+            $('#hero-days').textContent = days > 0 ? days : 0;
+
+            const [y, m, d] = String(w.weddingDate).split('-').map(Number);
+            $('#hero-date').textContent = new Date(y, m - 1, d)
+                .toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+            const pct = Math.max(0, Math.min(100, Math.round(w.progressPercent)));
+            $('#hero-percent').textContent = pct + '%';
+            $('#hero-passed').textContent = `עברו ${w.daysPassed} מתוך ${w.totalDays} ימים`;
+            $('#hero-total').textContent = w.totalDays;
+            $('#hero-left').textContent = Math.max(0, days);
+
+            // אנימציה: קובעים רוחב אחרי פריים, כדי שהמעבר ייראה
+            const fill = $('#hero-bar-fill');
+            fill.style.width = '0%';
+            requestAnimationFrame(() => { fill.style.width = pct + '%'; });
+        } catch {
+            // אין חתונה (למשל בעלת מקצוע) — מסתירים בשקט
+            hero.hidden = true;
+        }
+    }
+
+    // ===== Tasks =====
+    async function loadTasks() {
+        const box = $('#task-list');
+        box.innerHTML = '<p class="empty">טוען…</p>';
+        try {
+            const data = await Api.get(`/tasks?page=${page}&pageSize=${PAGE_SIZE}`);
+            totalPages = data.totalPages || 1;
+
+            if (!data.items.length) {
+                box.innerHTML = '<p class="empty">אין משימות עדיין. לחצי על "משימה חדשה".</p>';
+                updatePager(); return;
+            }
+
+            box.innerHTML = data.items.map(t => `
+                <div class="task-card ${isCompleted(t.status) ? 'done' : ''}">
+                    <div class="task-info">
+                        <h3>${esc(t.title)}</h3>
+                        <div class="task-meta">
+                            <span>${fmtDate(t.dueDate)}</span>
+                            <span>${t.estimatedHours} שעות</span>
+<span>${t.preferredHour !== null && t.preferredHour !== undefined
+    ? `${String(t.preferredHour).padStart(2, '0')}:00`
+    : partLabel(t.preferredPartOfDay)}</span>                        </div>
+                    </div>
+                    <div class="task-side">
+                        <span class="badge ${statusClass(t.status)}">${statusLabel(t.status)}</span>
+                        ${!isCompleted(t.status)
+                            ? `<button class="btn-ghost" data-done="${t.id}">השלמה</button>` : ''}
+                    </div>
+                </div>`).join('');
+
+            $$('[data-done]').forEach(btn => btn.addEventListener('click', async () => {
+                const ok = await window.confirmAction({
+                    title: 'סימון משימה כהושלמה',
+                    message: 'המשימה תעבור לארכיון. תוכלי למצוא אותה שם תמיד.',
+                    confirmLabel: 'השלמה',
+                    danger: false
+                });
+                if (!ok) return;
+                btn.disabled = true;
+                try {
+                    // גוף הבקשה הוא DTO: { status: 3 } — לא מספר גולמי
+                    await Api.patch(`/tasks/${btn.dataset.done}/status`, { status: 3 });
+                    toast('המשימה הושלמה והועברה לארכיון', 'success');
+                    loadTasks();
+                } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+            }));
+
+            updatePager();
+        } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    }
+
+    function updatePager() {
+        $('#page-info').textContent = `עמוד ${page} מתוך ${totalPages}`;
+        $('#prev-page').disabled = page <= 1;
+        $('#next-page').disabled = page >= totalPages;
+    }
+
+    $('#prev-page').addEventListener('click', () => { if (page > 1) { page--; loadTasks(); } });
+    $('#next-page').addEventListener('click', () => { if (page < totalPages) { page++; loadTasks(); } });
+
+    // ===== New task =====
+    $('#add-task-btn').addEventListener('click', () => $('#task-dialog').showModal());
+
+    // כפתור "ביטול" בכל דיאלוג סוגר את הדיאלוג שהוא עצמו שייך אליו.
+    // בעבר כולם סגרו את #task-dialog — ולכן בדיאלוגים האחרים הכפתור לא עשה דבר.
+    $$('[data-close]').forEach(b => b.addEventListener('click', () => {
+        const dialog = b.closest('dialog');
+        if (dialog) dialog.close();
+    }));
+
+    $('#task-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+        await Api.post('/tasks', {
+            title: f.get('title'),
+            estimatedHours: parseInt(f.get('estimatedHours'), 10),
+            dueDate: f.get('dueDate'),
+            preferredPartOfDay: parseInt(f.get('preferredPartOfDay'), 10),
+            preferredHour: f.get('preferredHour')
+                ? parseInt(f.get('preferredHour').split(':')[0], 10)
+                : null
+        });
+        $('#task-dialog').close();
+        e.target.reset();
+        page = 1;
+        toast('המשימה נוספה', 'success');
+        loadTasks();
+    } catch (err) { toast(err.message, 'error'); }
+});
+// ===== Reminders =====
+    // דף הבית = המשימות שלי. החתונה מוצגת פעם אחת ורק למי שיש לה חתונה רשומה.
+    let heroLoaded = false;
+
+    async function loadReminders() {
+        const box = $('#reminders-list');
+        box.innerHTML = '<p class="empty">טוען…</p>';
+        try {
+            const data = await Api.get('/reminders/upcoming');
+            if (!data || !data.length) {
+                box.innerHTML = '<p class="empty">אין תזכורות קרובות.</p>';
+                return;
+            }
+            box.innerHTML = data.map(r => `
+                <div class="task-card reminder-card">
+                    <span class="reminder-icon" aria-hidden="true">🔔</span>
+                    <div class="task-info">
+                        <h3>${esc(r.message)}</h3>
+                        <div class="task-meta">
+                            <span>${fmtDateTime(r.remindAtUtc)}</span>
+                            ${r.taskId ? '<span>מקושרת למשימה</span>' : ''}
+                        </div>
+                    </div>
+                </div>`).join('');
+        } catch (e) {
+            box.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+        }
+    }
+    $('#add-reminder-btn').addEventListener('click', async () => {
+        try {
+            const data = await Api.get('/tasks?page=1&pageSize=50');
+            const sel = $('#reminder-form select[name="taskId"]');
+            sel.innerHTML = '<option value="">ללא</option>' +
+                data.items.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
+        } catch { }
+
+        $('#reminder-dialog').showModal();
+    });
+
+    $('#reminder-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const taskRaw = f.get('taskId');
+        try {
+            await Api.post('/reminders', {
+                taskId: taskRaw ? parseInt(taskRaw, 10) : null,
+                message: f.get('message'),
+                remindAtUtc: f.get('remindAtUtc')
+            });
+            $('#reminder-dialog').close();
+            e.target.reset();
+            toast('התזכורת נוספה', 'success');
+            loadReminders();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+    // ===== Slots (בעלת מקצוע / מנהל) =====
+    const isoToLocalDate = iso => dateOnlyKey(iso);
+    const isoToLocalTime = iso => {
+        const d = new Date(iso);
+        return d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    };
+    // תאריך+שעה "נאיביים" של ישראל (YYYY-MM-DD, HH:MM) → UTC ISO.
+    //
+    // למה לא new Date(y, m-1, d, hh, mm)? כי הוא מפרש את השעה באזור הזמן של
+    // *המחשב*, לא של ישראל. מורה בחו"ל הייתה מקבלת שעה שגויה.
+    //
+    // למה לא חישוב קבוע של +2? כי ישראל עוברת ל-+3 בקיץ (סוף מרץ – סוף אוקטובר).
+    // אנו משתמשים ב-Intl של הדפדפן עם timeZone: 'Asia/Jerusalem', שמכיר את
+    // מעברי השעון הרשמיים (כולל תאריכים מדויקים של השנה).
+    const israelLocalToUtc = (dateStr, timeStr) => {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const [hh, mm] = timeStr.split(':').map(Number);
+        // 1. מוצאים את ה-UTC שמייצג את הרגע בו השעה בישראל היא hh:mm.
+        //    טריק: בונים Date.UTC נאיבי, ואז שואלים את Intl איזו שעה ישראלית
+        //    הייתה מתאימה לאותו רגע; ההפרש הוא ההיסט.
+        const naiveUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
+        const parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Jerusalem',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hour12: false
+        }).formatToParts(new Date(naiveUtc));
+        const get = type => Number(parts.find(p => p.type === type).value);
+        const localMs = Date.UTC(get('year'), get('month') - 1, get('day'),
+                                 get('hour') % 24, get('minute'), get('second'));
+        // 2. ההיסט בפועל (במילישניות) בין רגע ה-UTC ש"הגענו אליו" לבין מה ש-Intl סיפר
+        //    לנו עליו. ההפרש = כמה השעה המקומית מקדימה את ה-UTC (2 או 3 שעות).
+        const offsetMs = localMs - naiveUtc;
+        // 3. אם נתרגם את (שעה מקומית של ישראל) ל-UTC: מפחיתים את ההיסט.
+        const trueUtcMs = naiveUtc - offsetMs;
+        return new Date(trueUtcMs).toISOString();
+    };
+
+    let myVendorId = null;   // ה-Vendor שאליו נשייך סלוט חדש
+
+    async function loadSlots() {
+        const box = $('#slot-list');
+        box.innerHTML = '<p class="empty">טוען…</p>';
+        try {
+            const slots = await Api.get('/slots');
+            // לבעלת מקצוע עם כמה פרופילים השרת דורש vendorId מפורש.
+            // לוקחים את הראשון שמופיע בסלוטים שלה (השרת כבר סינן לשלו בלבד).
+            myVendorId = slots.length ? slots[0].vendorId : null;
+
+            if (!slots.length) {
+                box.innerHTML = '<p class="empty">אין סלוטים. לחצי "סלוט חדש" כדי לפתוח זמינות.</p>';
+                return;
+            }
+
+            box.innerHTML = slots.map(s => {
+                const booked = s.status === 'Booked';
+                const blocked = s.status === 'Blocked';
+                return `
+                <div class="task-card ${booked ? 'slot-booked' : ''} ${blocked ? 'slot-blocked' : ''}" data-status="${s.status}">
+                    <div class="task-info">
+                        <h3>${fmtDate(s.startTimeUtc)}</h3>
+                        <div class="task-meta">
+                            <span>${isoToLocalTime(s.startTimeUtc)}–${isoToLocalTime(s.endTimeUtc)}</span>
+                            <span>${s.durationHours} שעות</span>
+                            ${booked && s.bookedByBrideName ? `<span class="slot-bride">👰 ${esc(s.bookedByBrideName)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="task-side">
+                        <span class="badge ${s.status === 'Available' ? '' : s.status === 'Booked' ? 'progress' : 'cancelled'}">
+                            ${s.status === 'Available' ? 'פנוי' : s.status === 'Booked' ? 'תפוס' : 'חסום'}
+                        </span>
+                        ${blocked ? `<button class="btn-ghost" data-unblock="${s.id}">שחרור</button>` : ''}
+                        ${!booked ? `<button class="btn-ghost danger" data-del-slot="${s.id}">מחיקה</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+
+            $$('[data-del-slot]').forEach(btn => btn.addEventListener('click', async () => {
+                const ok = await window.confirmAction({
+                    title: 'מחיקת סלוט',
+                    message: 'הסלוט יימחק לצמיתות. לא ניתן לשחזר אותו.',
+                    confirmLabel: 'מחיקה'
+                });
+                if (!ok) return;
+                btn.disabled = true;
+                try {
+                    await Api.delete(`/slots/${btn.dataset.delSlot}`);
+                    toast('הסלוט נמחק', 'success');
+                    loadSlots();
+                } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+            }));
+
+            $$('[data-unblock]').forEach(btn => btn.addEventListener('click', async () => {
+                try {
+                    await Api.post(`/slots/${btn.dataset.unblock}/unblock`, {});
+                    toast('היום שוחרר', 'success');
+                    loadSlots();
+                } catch (e) { toast(e.message, 'error'); }
+            }));
+        } catch (e) {
+            box.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+        }
+    }
+
+    $('#new-slot-btn').addEventListener('click', () => $('#slot-dialog').showModal());
+    $('#block-day-btn').addEventListener('click', () => $('#block-dialog').showModal());
+
+    $('#slot-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        try {
+            const payload = {
+                startTimeUtc: israelLocalToUtc(f.get('date'), f.get('startTime')),
+                endTimeUtc: israelLocalToUtc(f.get('date'), f.get('endTime'))
+            };
+            if (myVendorId) payload.vendorId = myVendorId;
+            await Api.post('/slots', payload);
+            $('#slot-dialog').close();
+            e.target.reset();
+            toast('הסלוט נוצר', 'success');
+            loadSlots();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+
+    $('#block-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        try {
+            const blockPayload = { date: f.get('blockDate') };
+            if (myVendorId) blockPayload.vendorId = myVendorId;
+            await Api.post('/slots/block-day', blockPayload);
+            $('#block-dialog').close();
+            e.target.reset();
+            toast('היום נחסם', 'success');
+            loadSlots();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // ===== Booking =====
+    async function loadTaskOptions() {
+        const sel = $('#task-select');
+        const btn = $('#search-slots-btn');
+        try {
+            const data = await Api.get('/tasks?page=1&pageSize=50');
+            const items = data.items || [];
+            if (!items.length) {
+                sel.innerHTML = '<option value="">אין משימות עדיין</option>';
+                sel.disabled = true;
+                btn.disabled = true;
+                return;
+            }
+            sel.disabled = false;
+            btn.disabled = false;
+            sel.innerHTML = items.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
+        } catch (e) {
+            sel.innerHTML = '<option value="">טעינה נכשלה</option>';
+            sel.disabled = true;
+            btn.disabled = true;
+            toast(e.message, 'error');
+        }
+    }
+
+    $('#search-slots-btn').addEventListener('click', async () => {
+        const taskId = $('#task-select').value;
+        if (!taskId) return toast('בחרי משימה קודם', 'warn');
+
+        const panel = $('#slots-panel');
+        panel.innerHTML = '<p class="empty">מחפש…</p>';
+
+        try {
+            const slots = await Api.get(`/availability?taskId=${taskId}`);
+
+            if (!slots.length) {
+                panel.innerHTML = '<p class="empty">לא נמצאו חלונות פנויים מתאימים.</p>';
+                return;
+            }
+
+            panel.innerHTML = slots.map(s => `
+                <div class="slot-card">
+                    <span class="vendor-avatar" aria-hidden="true">${esc((s.vendorName || '?').trim().charAt(0))}</span>
+                    <div class="slot-info">
+                        <strong>${esc(s.vendorName)}</strong>
+                        <span class="slot-time">${fmtDate(s.startTimeUtc)} · ${fmtTime(s.startTimeUtc)}–${fmtTime(s.endTimeUtc)}</span>
+                    </div>
+                    <button class="btn-book" data-slot="${s.slotId}">קביעת פגישה</button>
+                </div>`).join('');
+
+            $$('[data-slot]').forEach(btn => btn.addEventListener('click', async () => {
+                btn.disabled = true;
+                btn.textContent = 'קובע…';
+                try {
+                    await Api.post('/appointments', {
+                        slotId: parseInt(btn.dataset.slot, 10),
+                        brideTaskId: parseInt(taskId, 10)
+                    });
+                    toast('הפגישה נקבעה!', 'success');
+                    $('#search-slots-btn').click();
+                } catch (err) {
+                    if (err.status === 409) {
+                        toast('הסלוט נתפס על ידי כלה אחרת — בחרי חלון אחר', 'warn');
+                        $('#search-slots-btn').click();
+                    } else {
+                        toast(err.message, 'error');
+                        btn.disabled = false;
+                        btn.textContent = 'קביעת פגישה';
+                    }
+                }
+            }));
+        } catch (e) { panel.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    });
+
+    // ===== Init =====
+    function enterApp() {
+        const chip = $('#user-name');
+        chip.textContent = currentUser?.fullName || '';
+        chip.hidden = !chip.textContent;
+        const role = currentUser?.role;
+
+        // כלות רואות משימות/לוח/ארכיון/פגישות. בעלות מקצוע — סלוטים בלבד.
+        // מנהל — ניהול בעלות מקצוע בלבד.
+        const brideViews = ['tasks', 'calendar', 'archive', 'book', 'reminders'];
+        const roleViews = {
+            Vendor: ['slots'],
+            Admin: ['admin']
+        };
+        $$('.nav-btn').forEach(b => {
+            const v = b.dataset.view;
+            const allowed = roleViews[role] ? roleViews[role].includes(v) : brideViews.includes(v);
+            b.style.display = allowed ? '' : 'none';
+        });
+
+        // ברירת מחדל לפי תפקיד
+        const first = role === 'Vendor' ? 'slots' : role === 'Admin' ? 'admin' : 'tasks';
+        const btn = document.querySelector(`.nav-btn[data-view="${first}"]`);
+        if (btn) btn.click();
+
+        // הכפתור "משימה חדשה" לא רלוונטי לבעלת מקצוע
+        $('#add-task-btn').style.display = role === 'Vendor' ? 'none' : '';
+
+        showScreen('app-screen');
+    }
+
+    if (currentUser && Api.token()) enterApp();
+    else showScreen('auth-screen');
+});
