@@ -968,6 +968,99 @@ select {
     margin-bottom: var(--sp-2);
 }
 
+/* ---- תור היום: כותרת + רשימה מסודרת לפי שעה ---- */
+.day-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    flex-wrap: wrap;
+    padding-bottom: var(--sp-3);
+    margin-bottom: var(--sp-1);
+    border-bottom: 1px solid var(--line);
+}
+.day-panel-head h3 { margin-bottom: 0; }
+.day-panel-sub {
+    font-size: 12.5px;
+    color: var(--ink-mute);
+    font-weight: 500;
+    letter-spacing: .01em;
+}
+
+.day-list { display: grid; gap: var(--sp-2); }
+
+/* כרטיס בשורת היום: שעה (קבועה) · תוכן · פעולות */
+.day-item {
+    display: grid;
+    grid-template-columns: 68px 1fr auto;
+    align-items: center;
+    gap: var(--sp-3);
+}
+
+.day-time {
+    font-family: 'Frank Ruhl Libre', serif;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-mute);
+    text-align: center;
+    padding: 6px 4px;
+    border-radius: var(--r-sm);
+    background: var(--cream-deep);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+    direction: ltr;
+}
+/* שעה מדויקת — מודגשת בגוון המותג */
+.day-time.exact {
+    background: var(--blush-soft);
+    border-color: var(--blush);
+    color: var(--rose-ink);
+    font-weight: 700;
+    font-size: 14px;
+    direction: ltr;
+}
+
+/* ---- תג תזכורת: היום / מחר / בעוד N ימים / באיחור ---- */
+.due-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: var(--r-full);
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.due-chip::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.due-chip.today {
+    color: var(--rose-ink);
+    background: var(--blush-soft);
+    border-color: var(--blush);
+}
+.due-chip.soon {
+    color: var(--gold-ink);
+    background: #fdf6ea;
+    border-color: var(--gold-soft);
+}
+.due-chip.overdue {
+    color: var(--danger);
+    background: var(--danger-bg);
+    border-color: #e8cdca;
+}
+
+@media (max-width: 560px) {
+    .day-item { grid-template-columns: 56px 1fr; }
+    .day-item .task-side { grid-column: 1 / -1; justify-content: flex-end; }
+    .day-time { font-size: 12px; padding: 4px 2px; }
+}
+
 /* ---- מצבי משימה / כרטיס סלוט ---- */
 .task-card.done { opacity: .65; }
 .task-card.done h3, .task-card.done h4 { text-decoration: line-through; }

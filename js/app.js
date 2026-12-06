@@ -23,6 +23,42 @@ document.addEventListener('DOMContentLoaded', () => {
     const fmtDateTime = iso => `${fmtDate(iso)} · ${fmtTime(iso)}`;
 
     const partLabel = p => ({ Morning: 'בוקר', Noon: 'צהריים', Afternoon: 'אחר הצהריים', Evening: 'ערב' }[p] || p);
+
+    // ===== תזכורות חכמות =====
+    // "מחר" / "בעוד 3 ימים" / "באיחור יומיים" — חישוב לפי תאריך בלבד (DueDate = DateOnly).
+    // מחזיר null כשאין מה להתריע (משימה שהושלמה, או יותר משבוע מהיום).
+    const dayDiff = (dueKey, todayK) => {
+        const [dy, dm, dd] = String(dueKey).split('-').map(Number);
+        const [ty, tm, td] = String(todayK).split('-').map(Number);
+        const due = Date.UTC(dy, dm - 1, dd);
+        const today = Date.UTC(ty, tm - 1, td);
+        return Math.round((due - today) / 86400000);   // חיובי = עתיד, שלילי = איחור
+    };
+    const reminderInfo = (task) => {
+        if (isCompleted(task.status) || task.status === 'Cancelled') return null;
+        const d = dayDiff(dateOnlyKey(task.dueDate), todayKey());
+        let tone, text;
+        if (d < 0) {
+            tone = 'overdue';
+            text = d === -1 ? 'באיחור יום' : `באיחור ${Math.abs(d)} ימים`;
+        } else if (d === 0) {
+            tone = 'today';
+            text = 'היום';
+        } else if (d === 1) {
+            tone = 'soon';
+            text = 'מחר';
+        } else if (d <= 7) {
+            tone = 'soon';
+            text = `בעוד ${d} ימים`;
+        } else {
+            return null;   // רחוק מדי מכדי להתריע
+        }
+        return { tone, text, days: d };
+    };
+    const reminderChip = (task) => {
+        const r = reminderInfo(task);
+        return r ? `<span class="due-chip ${r.tone}">${r.text}</span>` : '';
+    };
     const statusLabel = s => ({
         Pending: 'ממתין', InProgress: 'בתהליך', Completed: 'הושלם', Cancelled: 'בוטל'
     }[s] || s);
@@ -241,6 +277,28 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // מיון לפי שעה: משימות עם PreferredHour עולות קודם לפי השעה (0–23),
+    // ואחריהן משימות בלי שעה — מסודרות לפי חלק היום (בוקר → ערב).
+    const PART_ORDER = { Morning: 1, Noon: 2, Afternoon: 3, Evening: 4 };
+    function sortByHour(items) {
+        return [...items].sort((a, b) => {
+            const ha = Number.isInteger(a.preferredHour) ? a.preferredHour : null;
+            const hb = Number.isInteger(b.preferredHour) ? b.preferredHour : null;
+            if (ha !== null && hb !== null) return ha - hb;
+            if (ha !== null) return -1;          // עם שעה לפני בלי שעה
+            if (hb !== null) return 1;
+            // שניהם בלי שעה — לפי חלק היום, ואז לפי מזהה (יציב)
+            const pa = PART_ORDER[a.preferredPartOfDay] || 99;
+            const pb = PART_ORDER[b.preferredPartOfDay] || 99;
+            return pa !== pb ? pa - pb : a.id - b.id;
+        });
+    }
+
+    // תווית הזמן של המשימה: שעה מדויקת אם יש, אחרת חלק היום.
+    const timeLabel = t => Number.isInteger(t.preferredHour)
+        ? `${String(t.preferredHour).padStart(2, '0')}:00`
+        : partLabel(t.preferredPartOfDay);
+
     function showDay(key, items) {
         const panel = $('#calendar-day-panel');
         if (!items.length) {
@@ -248,15 +306,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const sorted = sortByHour(items);
+        const withHour = sorted.filter(t => Number.isInteger(t.preferredHour)).length;
+
         panel.innerHTML = `
-            <h3>${esc(prettyDay(key))} · ${items.length === 1 ? 'משימה אחת' : `${items.length} משימות`}</h3>
-            ${items.map(t => `
-                <div class="task-card ${isCompleted(t.status) ? 'done' : ''} ${t.isOverdue ? 'overdue' : ''}">
+            <div class="day-panel-head">
+                <h3>${esc(prettyDay(key))}</h3>
+                <span class="day-panel-sub">${items.length === 1 ? 'משימה אחת' : `${items.length} משימות`}${withHour ? ` · מסודר לפי שעה` : ''}</span>
+            </div>
+            <div class="day-list">
+            ${sorted.map(t => `
+                <div class="task-card day-item ${isCompleted(t.status) ? 'done' : ''} ${t.isOverdue ? 'overdue' : ''}">
+                    <div class="day-time ${Number.isInteger(t.preferredHour) ? 'exact' : ''}">${esc(timeLabel(t))}</div>
                     <div class="task-info">
                         <h4>${esc(t.title)}</h4>
                         <div class="task-meta">
                             <span>${t.estimatedHours} שעות</span>
-                            <span>${partLabel(t.preferredPartOfDay)}</span>
+                            ${reminderChip(t)}
                         </div>
                     </div>
                     <div class="task-side">
@@ -264,7 +330,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         ${!isCompleted(t.status)
                             ? `<button class="btn-ghost" data-cal-done="${t.id}">השלמה</button>` : ''}
                     </div>
-                </div>`).join('')}`;
+                </div>`).join('')}
+            </div>`;
 
         $$('[data-cal-done]').forEach(btn => btn.addEventListener('click', async () => {
             const ok = await window.confirmAction({
@@ -373,7 +440,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span>${t.estimatedHours} שעות</span>
 <span>${t.preferredHour !== null && t.preferredHour !== undefined
     ? `${String(t.preferredHour).padStart(2, '0')}:00`
-    : partLabel(t.preferredPartOfDay)}</span>                        </div>
+    : partLabel(t.preferredPartOfDay)}</span>
+                            ${reminderChip(t)}
+                        </div>
                     </div>
                     <div class="task-side">
                         <span class="badge ${statusClass(t.status)}">${statusLabel(t.status)}</span>
