@@ -88,7 +88,17 @@
             <span class="brand-mark">✦</span>
             <span>קדם חתונה</span>
         </div>
+        <div class="topbar-search">
+            <input id="global-search" type="search" class="search-input"
+                   placeholder="חיפוש משימה, בעלת מקצוע, פגישה…"
+                   aria-label="חיפוש חופשי" autocomplete="off">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <div id="search-results" class="search-results" hidden></div>
+        </div>
         <div class="topbar-right">
+            <button id="today-btn" class="btn-ghost today-btn" title="מה קורה היום ומחר">
+                <span aria-hidden="true">☀</span> היום שלי
+            </button>
             <span id="user-name" class="user-chip" hidden></span>
             <button id="logout-btn" class="btn-ghost">יציאה</button>
         </div>
@@ -389,6 +399,24 @@
 </dialog>
 
 <div id="toast" class="toast"></div>
+
+<!-- "היום שלי" — סיכום מהיר של היום והמחר. נפתח מכפתור בסרגל העליון -->
+<dialog id="today-dialog" class="dialog today-dialog">
+    <form method="dialog">
+        <div class="dialog-head">
+            <h3 id="today-title">היום שלי</h3>
+            <button type="button" class="btn-ghost" data-today-close aria-label="סגירה">✕</button>
+        </div>
+        <div id="today-body" class="today-body">
+            <div class="today-skeleton"></div>
+            <div class="today-skeleton"></div>
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn-ghost" data-today-close>סגירה</button>
+            <button type="button" class="btn-primary" id="today-goto-calendar">ללוח השנה</button>
+        </div>
+    </form>
+</dialog>
 
 <script src="config.js"></script>
 <script src="js/api.js"></script>

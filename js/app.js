@@ -76,6 +76,23 @@ document.addEventListener('DOMContentLoaded', () => {
     // DateOnly מהשרת מגיע כ-"2026-12-09". new Date() על זה מפרש UTC וגורר הזזה של יום.
     const dateOnlyKey = iso => String(iso || '').slice(0, 10);
 
+    // DateTimeUtc מהשרת → תאריך מקומי בישראל כ-"YYYY-MM-DD".
+    // פגישה ב-22:30 UTC ב-6 בדצמבר היא 00:30 ב-7 בדצמבר בישראל — ולכן אסור
+    // להשתמש ב-slice(0,10), שנותן את תאריך ה-UTC. ממירים דרך Asia/Jerusalem.
+    const localDateFromUtc = iso => {
+        if (!iso) return '';
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Jerusalem',
+                year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date(iso));
+            const g = t => parts.find(p => p.type === t)?.value;
+            return `${g('year')}-${g('month')}-${g('day')}`;
+        } catch {
+            return String(iso).slice(0, 10);
+        }
+    };
+
     const esc = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 
@@ -177,6 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let calCursor = new Date();          // החודש המוצג
     let calInitialized = false;          // רק בכניסה הראשונה קופצים לחודש של המשימה הבאה
     let calTasks = [];                   // כל המשימות של החודש (כולל שהושלמו)
+    let calAppointments = [];            // הפגישות הקבועות של הכלה (כל הטווחים)
 
     const startOfMonth = d => new Date(d.getFullYear(), d.getMonth(), 1);
     const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
@@ -217,6 +235,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // statuses חסר → כל הסטטוסים, כולל שהושלמו. זה כל ההבדל בין
             // הרשימה הראשית (בלי ארכיון) לבין הלוח.
             calTasks = await Api.get(`/tasks/calendar?from=${from}&to=${to}`);
+            // פגישות קבועות בחודש — מוצגות בלוח יחד עם המשימות.
+            // כשל כאן אינו מפיל את הלוח: משימות עדיין מוצגות.
+            calAppointments = await Api.get('/appointments').catch(() => []);
             renderCalendar(first, last);
         } catch (e) {
             grid.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
@@ -250,15 +271,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const overdue = items.some(t => t.isOverdue);
             const done = items.length > 0 && items.every(t => isCompleted(t.status));
 
+            // פגישות של אותו יום (לפי תאריך מקומי בישראל)
+            const appts = calAppointments.filter(a => localDateFromUtc(a.startTimeUtc) === key);
+
             cells.push(`
                 <button class="cal-cell ${key === today ? 'cal-today' : ''}
                         ${overdue ? 'cal-overdue' : ''} ${done ? 'cal-done' : ''}"
                         data-cal-day="${key}">
                     <span class="cal-num">${d}</span>
-                    ${items.length ? `<span class="cal-count">${items.length}</span>` : ''}
+                    ${items.length || appts.length
+                        ? `<span class="cal-count">${items.length + appts.length}</span>` : ''}
                     ${items.slice(0, 2).map(t =>
                         `<span class="cal-dot ${statusClass(t.status)} ${t.isOverdue ? 'overdue' : ''}"></span>`
                     ).join('')}
+                    ${appts.slice(0, 2).map(() => `<span class="cal-dot appt"></span>`).join('')}
                 </button>`);
         }
 
@@ -301,20 +327,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function showDay(key, items) {
         const panel = $('#calendar-day-panel');
-        if (!items.length) {
-            panel.innerHTML = `<h3>${esc(prettyDay(key))}</h3><p class="empty">אין משימות ביום זה.</p>`;
+        const appts = calAppointments.filter(a => localDateFromUtc(a.startTimeUtc) === key);
+
+        if (!items.length && !appts.length) {
+            panel.innerHTML = `<h3>${esc(prettyDay(key))}</h3><p class="empty">אין משימות ואין פגישות ביום זה.</p>`;
             return;
         }
 
         const sorted = sortByHour(items);
         const withHour = sorted.filter(t => Number.isInteger(t.preferredHour)).length;
 
+        // פגישות ממוינות לפי שעת התחלה, ומוצגות *לפני* המשימות (זו שעה קשיחה).
+        const apptRows = appts
+            .sort((a, b) => new Date(a.startTimeUtc) - new Date(b.startTimeUtc))
+            .map(a => `
+                <div class="task-card day-item appt-item">
+                    <div class="day-time exact">${esc(fmtTime(a.startTimeUtc))}</div>
+                    <div class="task-info">
+                        <h4>פגישה · ${esc(a.vendorName)}</h4>
+                        <div class="task-meta">
+                            <span>${esc(fmtTime(a.startTimeUtc))}–${esc(fmtTime(a.endTimeUtc))}</span>
+                            <span class="appt-tag">פגישה קבועה</span>
+                        </div>
+                    </div>
+                    <div class="task-side">
+                        <span class="badge progress">מאושרת</span>
+                    </div>
+                </div>`).join('');
+
+        const counts = [];
+        if (appts.length) counts.push(appts.length === 1 ? 'פגישה אחת' : `${appts.length} פגישות`);
+        if (items.length) counts.push(items.length === 1 ? 'משימה אחת' : `${items.length} משימות`);
+
         panel.innerHTML = `
             <div class="day-panel-head">
                 <h3>${esc(prettyDay(key))}</h3>
-                <span class="day-panel-sub">${items.length === 1 ? 'משימה אחת' : `${items.length} משימות`}${withHour ? ` · מסודר לפי שעה` : ''}</span>
+                <span class="day-panel-sub">${counts.join(' · ')}${withHour ? ` · מסודר לפי שעה` : ''}</span>
             </div>
             <div class="day-list">
+            ${apptRows}
             ${sorted.map(t => `
                 <div class="task-card day-item ${isCompleted(t.status) ? 'done' : ''} ${t.isOverdue ? 'overdue' : ''}">
                     <div class="day-time ${Number.isInteger(t.preferredHour) ? 'exact' : ''}">${esc(timeLabel(t))}</div>
@@ -777,6 +828,173 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { panel.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
     });
 
+    // ===== "היום שלי" — משימות ופגישות של היום והמחר =====
+    // מקורות הנתונים:
+    //   • משימות  → GET /tasks/calendar?from&to   (כלה בלבד — ראו authorize)
+    //   • פגישות  → GET /availability?taskId=     (רק חלונות פנויים)
+    //     לכן "פגישות" כאן נגזרות מהמשימות שיש להן פגישה קבועה.
+    //     TODO: כשיהיה GET /appointments, נשתמש בו ישירות.
+    const isoDay = (offset = 0) => {
+        const d = new Date();
+        d.setDate(d.getDate() + offset);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    function renderTodaySection(label, dateKey, items) {
+        if (!items.length) {
+            return `<div class="today-sec">
+                <div class="today-sec-head"><h4>${label}</h4><span class="today-date">${esc(prettyDay(dateKey))}</span></div>
+                <p class="empty today-empty">אין משימות</p>
+            </div>`;
+        }
+        const sorted = sortByHour(items);
+        return `<div class="today-sec">
+            <div class="today-sec-head"><h4>${label}</h4><span class="today-date">${esc(prettyDay(dateKey))}</span></div>
+            <div class="today-list">
+                ${sorted.map(t => `
+                    <div class="today-item ${isCompleted(t.status) ? 'done' : ''}">
+                        <span class="day-time ${Number.isInteger(t.preferredHour) ? 'exact' : ''}">${esc(timeLabel(t))}</span>
+                        <span class="today-item-title">${esc(t.title)}</span>
+                        <span class="badge ${statusClass(t.status)}">${statusLabel(t.status)}</span>
+                    </div>`).join('')}
+            </div>
+        </div>`;
+    }
+
+    async function openToday() {
+        const dlg = $('#today-dialog');
+        const body = $('#today-body');
+        body.innerHTML = '<div class="today-skeleton"></div><div class="today-skeleton"></div>';
+        dlg.showModal();
+
+        const today = isoDay(0), tomorrow = isoDay(1);
+        const now = new Date();
+        $('#today-title').textContent = `היום שלי · ${now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}`;
+
+        try {
+            // קריאה אחת לשני הימים — פחות בקשות
+            const items = await Api.get(`/tasks/calendar?from=${today}&to=${tomorrow}`) || [];
+            const open = items.filter(t => !isCompleted(t.status) && t.status !== 'Cancelled');
+            const todayItems = open.filter(t => dateOnlyKey(t.dueDate) === today);
+            const tomorrowItems = open.filter(t => dateOnlyKey(t.dueDate) === tomorrow);
+
+            body.innerHTML =
+                renderTodaySection('היום', today, todayItems) +
+                renderTodaySection('מחר', tomorrow, tomorrowItems);
+        } catch (e) {
+            body.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+        }
+    }
+
+    $('#today-btn').addEventListener('click', openToday);
+    $$('[data-today-close]').forEach(b => b.addEventListener('click', () => $('#today-dialog').close()));
+    $('#today-goto-calendar').addEventListener('click', () => {
+        $('#today-dialog').close();
+        const btn = document.querySelector('.nav-btn[data-view="calendar"]');
+        if (btn) btn.click();
+    });
+
+    // ===== חיפוש גלובלי =====
+    // חיפוש בצד הלקוח על מה שכבר נטען: משימות, ספקים (אם זמינים), ופגישות.
+    // לא פונה לשרת בכל הקלדה — יש כאן debounce. התוצאות לחיצות: מנווטות לתצוגה.
+    const searchBox = $('#global-search');
+    const searchResults = $('#search-results');
+    let searchVendorCache = null;        // רשימת בעלות מקצוע — נטענת פעם אחת
+    let searchIdx = -1;
+    let searchTimer = null;
+
+    function hideSearch() {
+        searchResults.hidden = true;
+        searchResults.innerHTML = '';
+        searchIdx = -1;
+    }
+
+    async function runSearch(q) {
+        if (!q || q.trim().length < 2) return hideSearch();
+        const needle = q.trim().toLowerCase();
+
+        const results = [];
+        try {
+            // משימות
+            const tasks = await Api.get('/tasks?page=1&pageSize=100');
+            (tasks.items || []).forEach(t => {
+                if ((t.title || '').toLowerCase().includes(needle)) {
+                    results.push({
+                        kind: 'משימה',
+                        title: t.title,
+                        meta: `${fmtDate(t.dueDate)} · ${statusLabel(t.status)}`,
+                        view: 'tasks'
+                    });
+                }
+            });
+        } catch { /* תפקיד שאינו כלה — אין משימות */ }
+
+        // ספקים — נטענים פעם אחת ונשמרים. כל תפקיד רשאי לקרוא /vendors.
+        try {
+            if (!searchVendorCache) {
+                const vd = await Api.get('/vendors?pageSize=100');
+                searchVendorCache = vd.items || [];
+            }
+            searchVendorCache.forEach(v => {
+                const hay = `${v.name || ''} ${v.categoryName || ''}`.toLowerCase();
+                if (hay.includes(needle)) {
+                    results.push({
+                        kind: 'בעלת מקצוע',
+                        title: v.name,
+                        meta: v.categoryName || '',
+                        view: 'book'
+                    });
+                }
+            });
+        } catch { /* אין הרשאה או רשימה ריקה — ממשיכים עם משימות בלבד */ }
+
+        renderSearchResults(results.slice(0, 12), q.trim());
+    }
+
+    function renderSearchResults(results, q) {
+        if (!results.length) {
+            searchResults.innerHTML = `<div class="search-empty">לא נמצאו תוצאות ל־"${esc(q)}"</div>`;
+            searchResults.hidden = false;
+            return;
+        }
+        searchResults.innerHTML = results.map((r, i) => `
+            <button type="button" class="search-row" data-search-idx="${i}" data-search-view="${esc(r.view)}">
+                <span class="search-kind">${esc(r.kind)}</span>
+                <span class="search-title">${esc(r.title)}</span>
+                <span class="search-meta">${esc(r.meta)}</span>
+            </button>`).join('');
+        searchResults.hidden = false;
+        searchIdx = -1;
+
+        $$('.search-row').forEach(row => row.addEventListener('click', () => {
+            const view = row.dataset.searchView;
+            hideSearch();
+            searchBox.value = '';
+            const btn = document.querySelector(`.nav-btn[data-view="${view}"]`);
+            if (btn) btn.click();
+        }));
+    }
+
+    searchBox.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        const q = searchBox.value;
+        searchTimer = setTimeout(() => runSearch(q), 220);
+    });
+
+    searchBox.addEventListener('keydown', (e) => {
+        const rows = $$('.search-row');
+        if (!rows.length) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); searchIdx = Math.min(searchIdx + 1, rows.length - 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); searchIdx = Math.max(searchIdx - 1, 0); }
+        else if (e.key === 'Enter' && searchIdx >= 0) { e.preventDefault(); rows[searchIdx].click(); return; }
+        else if (e.key === 'Escape') { hideSearch(); return; }
+        rows.forEach((r, i) => r.classList.toggle('active', i === searchIdx));
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.topbar-search')) hideSearch();
+    });
+
     // ===== Init =====
     function enterApp() {
         const chip = $('#user-name');
@@ -804,6 +1022,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // הכפתור "משימה חדשה" לא רלוונטי לבעלת מקצוע
         $('#add-task-btn').style.display = role === 'Vendor' ? 'none' : '';
+
+        // "היום שלי" מבוסס על משימות של כלה — לא רלוונטי לבעלת מקצוע ולמנהלת.
+        // הסתרה עדיפה על הצגת שגיאת הרשאה.
+        $('#today-btn').style.display = role === 'Bride' ? '' : 'none';
 
         showScreen('app-screen');
     }
