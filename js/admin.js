@@ -217,11 +217,13 @@ document.addEventListener('DOMContentLoaded', () => {
     newSlotBtn.addEventListener('click', () => {
         if (!currentVendorId) return toast('בחרי בעלת מקצוע קודם', 'warn');
         $('#admin-slot-form').reset();
-        // ברירת מחדל: יום מחר
+        // ברירת מחדל: יום מחר. ה-input מוסתר (display:none) — מעדכנים את
+        // שדה התצוגה דרך __syncDisplay כדי שהערך ייראה למשתמשת.
         const t = new Date(Date.now() + 86400000);
-        $('#admin-slot-form input[name=date]').value =
+        const dateInput = $('#admin-slot-form input[name=date]');
+        dateInput.value =
             `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-        slotDialog.showModal();
+        if (dateInput.__syncDisplay) dateInput.__syncDisplay();
     });
 
     blockBtn.addEventListener('click', () => {

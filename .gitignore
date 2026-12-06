@@ -6,6 +6,10 @@ node_modules/
 # ===== הגדרות מקומיות =====
 config.local.js
 
+# ===== קבצי הגשה (לא חלק מהקוד) =====
+submission/
+*.pdf
+
 # ===== OS =====
 .DS_Store
 Thumbs.db

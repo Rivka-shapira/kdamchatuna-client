@@ -17,68 +17,177 @@ const API_BASE = (() => {
 })();
 
 /*
- * שדות תאריך — תצוגה אחידה DD/MM/YYYY.
+ * שדות תאריך — הקלדה בפורמט ישראלי DD/MM/YYYY.
  *
- * הבעיה: <input type="date"> מציג את התאריך לפי שפת הדפדפן. בדפדפן באנגלית
- * זה MM/DD/YYYY (שגוי בעיניי ישראליות); בעברית זה DD/MM/YYYY. הערך שנשמר
- * תמיד נכון (ISO YYYY-MM-DD), אבל התצוגה מבלבלת.
+ * הבעיה: <input type="date"> מציג וקורא לפי שפת הדפדפן. בדפדפן אנגלי זאת
+ * MM/DD/YYYY, והמשתמשת מקלידה 25/12/2026 — הדפדפן מפרש את הספרות לפי הסדר
+ * שלו ומייצר תאריך שגוי (למשל 122026-02-05). לכן "אי אפשר להקליד תאריך".
  *
- * הפתרון: עוטפים כל input[type=date] בשכבת תצוגה: שדה טקסט לקריאה בלבד שמציג
- * DD/MM/YYYY, ובורר התאריכים המקורי נשאר מתחת (שקוף, על כל השכבה) — לחיצה
- * פותחת את הבורר המובנה. ה-input המקורי נשאר עם .value = ISO, ולכן *כל*
- * הקוד הקיים ממשיך לעבוד בלי שינוי.
+ * הפתרון: שדה טקסט אמיתי (ניתן להקלדה, ניתן לבחירה) שמקבל DD/MM/YYYY,
+ * ומאחוריו input[type=date] מוסתר לגמרי (display:none) שמחזיק את הערך ISO.
+ * כל קוד קיים קורא את ה-input המקורי דרך FormData — ולכן לא משתנה כלום.
  *
- * חשוב: ה-input המקורי נשאר בטופס, עם ה-name. FormData ממשיך לקרוא ממנו נכון.
+ * כל הקלדה מפורשת ידנית (DD/MM/YYYY) ומתורגמת ל-ISO; אם התאריך אינו חוקי,
+ * הערך ב-input המקורי מתרוקן — כדי שלא יישלח תאריך שגוי בשקט.
+ * אייקון לוח השנה שבתוך השדה פותח את הבורר המובנה (showPicker).
  */
 (function enhanceDateInputs() {
-    function toDisplay(iso) {
+    const pad2 = (n) => String(n).padStart(2, '0');
+
+    function isoToDisplay(iso) {
         if (!iso) return '';
         const [y, m, d] = String(iso).split('-');
         if (!y || !m || !d) return '';
-        return `${d}/${m}/${y}`;
+        return `${pad2(d)}/${pad2(m)}/${y}`;
+    }
+
+    // מפרק כל קלט תאריך לפי *ספירת הספרות הכוללת* — לא לפי מיקום הלוכסנים.
+    // זו הדרך היחידה שבה הקלדה זורמת לא נשברת: המשתמשת מקלידה "112" ואז "2026",
+    // והספרות ממשיכות להצטבר ל-DD, MM, YYYY לפי הסדר.
+    //   "25/12/2026" → 25122026 → { d:'25', m:'12', y:'2026' }
+    //   "25122026"   → 25122026 → זהה
+    //   "112"        → 112      → { d:'11', m:'2', y:'' }
+    // מיליוןף ספרות מעבר ל-8 — נחתכות.
+    function parseParts(text) {
+        const digits = String(text).replace(/\D/g, '').slice(0, 8);
+        if (!digits) return null;
+        // כל הספרות נשמרות ב-digitsOrdered — כדי שפורמט התצוגה לא יאבד אותן
+        return {
+            d: digits.slice(0, 2),
+            m: digits.slice(2, 4),
+            y: digits.slice(4, 8),
+            all: digits,
+        };
+    }
+
+    // { d, m, y } → "2026-12-25", או '' אם התאריך אינו שלם/חוקי.
+    function partsToIso(p) {
+        if (!p || p.d.length !== 2 || p.m.length !== 2 || p.y.length !== 4) return '';
+        const d = parseInt(p.d, 10), m = parseInt(p.m, 10), y = parseInt(p.y, 10);
+        if (m < 1 || m > 12 || d < 1 || d > 31) return '';
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        // דוחה 31/02 וכדומה
+        if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+        return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+
+    function displayToIso(text) {
+        return partsToIso(parseParts(text));
+    }
+
+    // מפרמט חלקים תוך כדי הקלדה — *בלי* להוסיף לוכסן שני אוטומטית.
+    //
+    // למה? הדפדפן מוסיף את התו הבא במקום שבו הסמן נמצא. אם אנחנו מוסיפים "/"
+    // בסוף בזמן הקלדה, הספרה הבאה נכנסת לפניו ("11/2" הופך "11/22"), והספרות
+    // מתערבבות. לכן מוסיפים רק את הלוכסן הראשון (אחרי היום) — ושם הסמן
+    // תמיד בסוף, כך שהזרימה נשמרת. הלוכסן השני נוסף ב-blur.
+    function formatParts(p) {
+        if (!p) return '';
+        // בזמן הקלדה: ספרות בלבד, ללא לוכסנים אוטומטיים.
+        // כל הוספת מפריד "תופסת" מקום וגורמת לדפדפן להכניס את התו הבא
+        // במקום הלא נכון, ולכן הספרות מתערבבות. הלוכסנים מתווספים ב-blur.
+        return p.d + p.m + p.y;
     }
 
     function enhance(input) {
         if (input.dataset.dateEnhanced === '1') return;
-        // datetime-local זהה בטיפול אך מחזיק גם שעה — לא נוגעים, רק date.
+        // datetime-local מחזיק גם שעה — לא נוגעים, רק date.
         if (input.type !== 'date') return;
         input.dataset.dateEnhanced = '1';
 
         const wrapper = document.createElement('div');
         wrapper.className = 'datefield';
 
-        const display = document.createElement('input');
-        display.type = 'text';
-        display.className = 'datefield-display';
-        display.readOnly = true;
-        display.tabIndex = -1;
-        display.placeholder = 'יום/חודש/שנה';
-        display.setAttribute('aria-hidden', 'true');
+        const text = document.createElement('input');
+        text.type = 'text';
+        text.className = 'datefield-display';
+        text.placeholder = 'יום/חודש/שנה';
+        text.inputMode = 'numeric';
+        text.autocomplete = 'off';
+        text.dir = 'ltr';
+        // aria: השדה הזה הוא החלופה הנראית של ה-input המקורי
+        text.setAttribute('aria-label', input.getAttribute('aria-label') || 'תאריך');
 
-        // מניחים את ה-input המקורי מתחת (שקוף) שתופס את הלחיצה ופותח בורר.
+        const pickerBtn = document.createElement('button');
+        pickerBtn.type = 'button';
+        pickerBtn.className = 'datefield-picker';
+        pickerBtn.tabIndex = -1;
+        pickerBtn.setAttribute('aria-label', 'פתיחת לוח שנה');
+        pickerBtn.textContent = '📅';
+
+        // ה-input המקורי מוסתר לחלוטין — נשאר בטופס עם ה-name, ומחזיק ISO.
         input.classList.add('datefield-native');
 
-        // סדר חשוב: קודם מכניסים את wrapper במקום input, ואז מעבירים את input לתוכו.
-        // להפך — insertBefore(wrapper, input) היה נכשל כי input כבר ילד של wrapper.
+        // קודם מכניסים wrapper במקום input, ואז מעבירים את input לתוכו.
         input.parentNode.insertBefore(wrapper, input);
-        wrapper.appendChild(display);
+        wrapper.appendChild(text);
+        wrapper.appendChild(pickerBtn);
         wrapper.appendChild(input);
 
-        const sync = () => { display.value = toDisplay(input.value); };
-        input.addEventListener('input', sync);
-        input.addEventListener('change', sync);
-        // כשהבורר נפתח/נסגר — ה-input מאותת.
-        input.addEventListener('blur', sync);
-        sync();
+        // --- סנכרון דו-כיווני ---
+        const pushToNative = () => {
+            input.value = displayToIso(text.value);
+            // מאפשר ל-app.js לדעת שהשדה השתנה (למשל לולידציה)
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        };
 
-        // לחיצה על השכבה התצוגתית פותחת את הבורר (גיבוי ל-showPicker אם קיים).
-        wrapper.addEventListener('click', (e) => {
-            if (e.target === display || e.target === wrapper) {
-                if (typeof input.showPicker === 'function') {
-                    try { input.showPicker(); } catch { input.focus(); }
-                } else { input.focus(); input.click(); }
+        text.addEventListener('input', () => {
+            const p = parseParts(text.value);
+            const digits = p ? p.all : '';
+            // בזמן הקלדה: ספרות בלבד עד 8. רק כשמלאו 8 ספרות — מציגים DD/MM/YYYY.
+            // כל הוספת מפריד מוקדם מדי מזיזה את הסמן ושוברת את ההקלדה.
+            let shown = digits;
+            if (digits.length === 8) {
+                shown = `${digits.slice(0,2)}/${digits.slice(2,4)}/${digits.slice(4,8)}`;
+            }
+            text.value = shown;
+            // הסמן תמיד בסוף — אחרת הדפדפן מכניס את התו הבא במקום הלא נכון
+            text.setSelectionRange(shown.length, shown.length);
+            pushToNative();
+        });
+
+        text.addEventListener('blur', () => {
+            // נירמול סופי: 31122026 → 31/12/2026.
+            // אם התאריך שלם וחוקי — מעצבים DD/MM/YYYY.
+            // אם חלקי (למשל 7 ספרות) — מעצבים לפי הספרות שיש, בלי לאבד אותן.
+            const p = parseParts(text.value);
+            if (!p) { text.classList.remove('is-invalid'); return; }
+            const iso = partsToIso(p);
+            if (iso) {
+                text.value = isoToDisplay(iso);
+                text.classList.remove('is-invalid');
+            } else {
+                // קלט חלקי/לא חוקי — משאירים את הספרות, ומסמנים שהתאריך לא תקין,
+                // כדי שלא תיראה כאילו הוזן תאריך תקין.
+                text.value = p.all.length >= 5
+                    ? `${p.all.slice(0,2)}/${p.all.slice(2,4)}/${p.all.slice(4)}`
+                    : p.all;
+                text.classList.add('is-invalid');
             }
         });
+
+        // בורר התאריכים של הדפדפן — מעדכן את שדה הטקסט
+        input.addEventListener('change', () => {
+            if (input.value) text.value = isoToDisplay(input.value);
+        });
+
+        // ערך התחלתי (אם ה-HTML הגדיר value)
+        if (input.value) text.value = isoToDisplay(input.value);
+
+        const openPicker = () => {
+            if (typeof input.showPicker === 'function') {
+                try { input.showPicker(); } catch { text.focus(); }
+            } else {
+                input.click();
+            }
+        };
+        pickerBtn.addEventListener('click', (e) => { e.preventDefault(); openPicker(); });
+        text.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' && e.altKey) openPicker();
+        });
+
+        // שמירה על המצב אם הטופס מאותחל מחדש
+        input.__syncDisplay = () => { text.value = isoToDisplay(input.value); };
     }
 
     function enhanceAll(root = document) {

@@ -316,9 +316,9 @@ select {
 .pw-toggle:hover { background: var(--cream-deep); color: var(--ink); }
 .pw-toggle.is-on { color: var(--rose-deep); }
 
-/* ---- שדה תאריך עם תצוגה DD/MM/YYYY ---- */
-/* העוטף ממלא את מקום ה-input המקורי בטופס. ה-input המקורי שקוף אבל
-   תופס את כל השטח — לחיצה עליו פותחת את בורר התאריכים המובנה. */
+/* ---- שדה תאריך עם הקלדה בפורמט DD/MM/YYYY ---- */
+/* שדה טקסט אמיתי (ניתן להקלדה) + כפתור לוח שנה. ה-input המקורי מוסתר לגמרי,
+   נשאר בטופס עם ה-name ומחזיק את הערך ISO. */
 .datefield {
     position: relative;
     display: block;
@@ -327,37 +327,58 @@ select {
 .datefield-display {
     width: 100%;
     box-sizing: border-box;
-    /* ריפוד כפול בגלל אייקון הלוח השנה שנוסף ע"י הדפדפן ל-input שמתחת */
+    /* מקום לכפתור לוח השנה בצד שמאל (סוף השורה החזותית ב-RTL) */
     padding: 12px 14px;
-    border: 1px solid var(--line, #e6ddd2);
-    border-radius: var(--r-md, 12px);
-    background: var(--white, #fff);
+    padding-inline-end: 42px;
+    border: 1.5px solid var(--line-strong);
+    border-radius: var(--r-md);
+    background: var(--white);
     font: inherit;
     font-size: 15px;
-    color: var(--ink, #2e2a27);
-    direction: ltr;            /* התצוגה DD/MM/YYYY — לועזית, שמאל→ימין */
+    color: var(--ink);
+    direction: ltr;            /* DD/MM/YYYY — לועזית, שמאל→ימין */
     text-align: left;
     unicode-bidi: isolate;
-    cursor: pointer;
+    letter-spacing: .4px;
 }
-.datefield-display::placeholder { color: var(--ink-mute, #a39a92); }
-.datefield:hover .datefield-display { border-color: var(--rose, #c9a0a8); }
+.datefield-display::placeholder { color: var(--ink-mute); font-weight: 300; }
+.datefield:hover .datefield-display { border-color: var(--rose); }
 .datefield:focus-within .datefield-display {
-    border-color: var(--rose-deep, #8e5c6b);
+    border-color: var(--rose-deep);
     box-shadow: 0 0 0 4px rgba(142, 92, 107, .12);
 }
 
-/* ה-input המקורי — שקוף, ממוקם מעל התצוגה, קולט לחיצות ופותח את הבורר. */
-.datefield-native {
+/* כפתור לוח השנה — פותח את הבורר המובנה */
+.datefield-picker {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
+    inset-inline-end: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: var(--r-sm);
+    font-size: 15px;
+    line-height: 1;
     cursor: pointer;
-    -webkit-appearance: none;
-    appearance: none;
+    color: var(--ink-soft);
+    transition: background-color .15s;
+}
+.datefield-picker:hover { background: var(--cream-deep); }
+
+/* תאריך שהוקלד אינו שלם/חוקי — סימון ברור כדי שלא ייראה תקין */
+.datefield-display.is-invalid {
+    border-color: #c0392b;
+    box-shadow: 0 0 0 3px rgba(192, 57, 43, .10);
+}
+
+/* ה-input המקורי — מוסתר לגמרי אך נשאר בטופס; מחזיק ISO עבור FormData. */
+.datefield-native {
+    display: none !important;
 }
 
 /* ---- שורת "הישארי מחוברת" ---- */
