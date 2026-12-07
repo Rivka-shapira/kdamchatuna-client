@@ -325,12 +325,96 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `${String(t.preferredHour).padStart(2, '0')}:00`
         : partLabel(t.preferredPartOfDay);
 
+    // מחברת את כפתורי "＋ הוספה ליום הזה" — גם לפאנל עם תוכן וגם לריק.
+    function attachAddToDay() {
+        $$('[data-add-to-day]').forEach(btn => {
+            btn.onclick = () => openTaskForDay(btn.dataset.addToDay);
+        });
+    }
+
+    // פותח את טופס המשימה כשהתאריך כבר ממולא, ומציע שעה פנויה באותו יום.
+    // השאילתה היא GET /availability/day — מחזירה את כל הסלוטים של היום
+    // (פנוי/תפוס/חסום), ומכאן נגזרת "השעה הפנויה הבאה".
+    async function openTaskForDay(dayKey) {
+        const dlg = $('#task-dialog');
+        const form = $('#task-form');
+        form.reset();
+
+        // 1. תאריך — הערך המקורי (hidden date input) + שדה התצוגה
+        const dateInput = form.querySelector('input[name=dueDate]');
+        if (dateInput) {
+            dateInput.value = dayKey;                       // "YYYY-MM-DD"
+            if (dateInput.__syncDisplay) dateInput.__syncDisplay();
+        }
+
+        // 2. שעה מוצעת — השעה הפנויה הבאה באותו יום (אופציונלי, לא חוסם)
+        const hourHint = $('#task-hour-hint');
+        if (hourHint) hourHint.textContent = '';
+
+        dlg.showModal();
+
+        try {
+            const day = await Api.get(`/availability/day?date=${dayKey}`);
+            const slots = day?.slots || [];
+
+            // שעה מוצעת: אם יש סלוט פנוי — שנת ההתחלה שלו (בשעון ישראל)
+            const free = slots.find(s => s.status === 'Available');
+            const hourInput = form.querySelector('input[name=preferredHour]');
+            if (free && hourInput && !hourInput.value) {
+                const localHour = Number(new Intl.DateTimeFormat('en-GB', {
+                    timeZone: 'Asia/Jerusalem', hour: '2-digit', hour12: false
+                }).format(new Date(free.startTimeUtc)));
+
+                hourInput.value = `${String(localHour).padStart(2, '0')}:00`;
+                form.querySelector('select[name=preferredPartOfDay]').value =
+                    String(hourToPart(localHour));
+            }
+
+            // 3. מידע למשתמשת: כמה תפוס, כמה פנוי
+            if (hourHint) {
+                const freeN = slots.filter(s => s.status === 'Available').length;
+                const busyN = slots.filter(s => s.status !== 'Available').length;
+                if (!slots.length) {
+                    hourHint.textContent = 'אין חלונות של בעלות מקצוע ביום זה.';
+                } else {
+                    hourHint.textContent =
+                        `${freeN} חלונות פנויים · ${busyN} תפוסים ביום זה`;
+                    if (free) {
+                        const t = new Date(free.startTimeUtc).toLocaleTimeString('he-IL',
+                            { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' });
+                        hourHint.textContent += ` · פנוי מ־${t}`;
+                    }
+                }
+            }
+        } catch {
+            // אין הרשאה או כשל — הטופס עדיין עובד, פשוט בלי הצעה
+        }
+    }
+
+    // 05–11 בוקר, 11–14 צהריים, 14–18 אחר הצהריים, אחרת ערב.
+    function hourToPart(h) {
+        if (h < 11) return 1;
+        if (h < 14) return 2;
+        if (h < 18) return 3;
+        return 4;
+    }
+
     function showDay(key, items) {
         const panel = $('#calendar-day-panel');
         const appts = calAppointments.filter(a => localDateFromUtc(a.startTimeUtc) === key);
 
         if (!items.length && !appts.length) {
-            panel.innerHTML = `<h3>${esc(prettyDay(key))}</h3><p class="empty">אין משימות ואין פגישות ביום זה.</p>`;
+            panel.innerHTML = `
+                <div class="day-panel-head">
+                    <h3>${esc(prettyDay(key))}</h3>
+                    <div class="day-panel-tools">
+                        <button type="button" class="btn-ghost btn-add-to-day" data-add-to-day="${key}">
+                            ＋ הוספה ליום הזה
+                        </button>
+                    </div>
+                </div>
+                <p class="empty">אין משימות ואין פגישות ביום זה.</p>`;
+            attachAddToDay();
             return;
         }
 
@@ -362,7 +446,12 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.innerHTML = `
             <div class="day-panel-head">
                 <h3>${esc(prettyDay(key))}</h3>
-                <span class="day-panel-sub">${counts.join(' · ')}${withHour ? ` · מסודר לפי שעה` : ''}</span>
+                <div class="day-panel-tools">
+                    <span class="day-panel-sub">${counts.join(' · ')}${withHour ? ` · מסודר לפי שעה` : ''}</span>
+                    <button type="button" class="btn-ghost btn-add-to-day" data-add-to-day="${key}">
+                        ＋ הוספה ליום הזה
+                    </button>
+                </div>
             </div>
             <div class="day-list">
             ${apptRows}
@@ -383,6 +472,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 </div>`).join('')}
             </div>`;
+
+        attachAddToDay();
 
         $$('[data-cal-done]').forEach(btn => btn.addEventListener('click', async () => {
             const ok = await window.confirmAction({

@@ -1674,3 +1674,39 @@ select {
     .today-btn { padding-inline: 10px; }
     .today-btn span + * { display: none; }
 }
+
+/* ---- "＋ הוספה ליום הזה" — הוספת משימה מתוך לוח השנה ---- */
+.day-panel-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    flex-wrap: wrap;
+}
+
+.btn-add-to-day {
+    font-size: 12.5px;
+    padding: 5px 12px;
+    border-color: var(--blush);
+    color: var(--rose-deep);
+    background: var(--blush-soft);
+    white-space: nowrap;
+}
+.btn-add-to-day:hover {
+    background: var(--blush);
+    color: var(--rose-ink);
+}
+
+.task-hour-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ink-soft);
+    min-height: 0;
+}
+.task-hour-hint:not(:empty) {
+    padding: 7px 10px;
+    background: var(--cream-deep);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    border-inline-start: 3px solid var(--gold);
+}
