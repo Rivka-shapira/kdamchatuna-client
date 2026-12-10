@@ -328,7 +328,111 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `${String(t.preferredHour).padStart(2, '0')}:00`
         : partLabel(t.preferredPartOfDay);
 
-    // מחברת את כפתורי "＋ הוספה ליום הזה" — גם לפאנל עם תוכן וגם לריק.
+    // ===== שעות תפוסות ומשימה בטופס =====
+    // השרת הוא מקור האמת (GET /tasks/busy-hours). כאן רק שומרים את התשובה
+    // של היום הנוכחי בטופס, כדי שהבדיקה תהיה מיידית ולא בקשה בכל הקלדה.
+    let busyFor = { date: '', items: [] };
+
+    async function loadBusyHours(dateKey) {
+        if (!dateKey) { busyFor = { date: '', items: [] }; return busyFor; }
+        if (busyFor.date === dateKey) return busyFor;
+        busyFor = { date: dateKey, items: [], loading: true };
+        try {
+            const data = await Api.get(`/tasks/busy-hours?date=${encodeURIComponent(dateKey)}`);
+            busyFor = { date: dateKey, items: Array.isArray(data) ? data : [] };
+        } catch {
+            // אין הרשאה/כשל — לא חוסמים את הטופס, השרת יבדוק שוב בשמירה
+            busyFor = { date: dateKey, items: [] };
+        }
+        return busyFor;
+    }
+
+    // השעות שהמשימה תופסת: מהשעה שנבחרה, כמשך המשימה.
+    function hoursOf(startHour, estimatedHours) {
+        const count = Math.max(1, Math.min(Number(estimatedHours) || 1, 12));
+        return Array.from({ length: count }, (_, i) => startHour + i);
+    }
+    const hh = h => `${String(h).padStart(2, '0')}:00`;
+    const isFreeHour = h => !busyFor.items.some(b => b.hour === h);
+
+    const clashOf = (startHour, estimatedHours) =>
+        hoursOf(startHour, estimatedHours)
+            .map(h => ({ hour: h, busy: busyFor.items.find(b => b.hour === h) }))
+            .find(x => x.busy);
+
+    // שעת ההתחלה של המשימה בטופס — מספר 0–23 או null.
+    function formHour(form) {
+        const raw = form.querySelector('input[name=preferredHour]')?.value;
+        if (!raw) return null;
+        const h = parseInt(String(raw).split(':')[0], 10);
+        return Number.isInteger(h) ? h : null;
+    }
+
+    function formHours(form) {
+        return parseInt(form.querySelector('input[name=estimatedHours]')?.value, 10) || 1;
+    }
+
+    // מצייר את אזור ההודעה מתחת לשדה השעה: התנגשות, או שעות פנויות.
+    // הצעות הן *יחסיות* למשך המשימה — לא מציעים שעה שהמשך שלה נתקל באחרת.
+    function renderHourHint(form, conflict) {
+        const box = document.getElementById('task-hour-hint');
+        if (!box) return;
+
+        const dateVal = dateOnlyKey(form.querySelector('input[name=dueDate]')?.value);
+        const hour = formHour(form);
+        if (!dateVal) { box.className = 'task-hour-hint'; box.textContent = ''; return; }
+
+        if (conflict) {
+            const what = conflict.busy.kind === 'appointment' ? 'פגישה' : 'משימה';
+            const free = [];
+            for (let h = 7; h <= 21 && free.length < 4; h++) {
+                if (!clashOf(h, formHours(form))) free.push(h);
+            }
+
+            box.className = 'task-hour-hint is-conflict';
+            box.innerHTML = `
+                <span class="hint-warn">⚠</span>
+                כבר יש ${what} ב־${hh(conflict.hour)} ביום זה (${esc(conflict.busy.label)}).
+                ${free.length ? 'פנוי:' : 'אין שעה פנויה באותו יום.'}
+                ${free.map(h => `<button type="button" class="free-hour" data-free-hour="${h}">${hh(h)}</button>`).join(' ')}`;
+
+            box.querySelectorAll('[data-free-hour]').forEach(btn => {
+                btn.onclick = () => {
+                    form.querySelector('input[name=preferredHour]').value = hh(Number(btn.dataset.freeHour));
+                    renderHourHint(form, clashOf(Number(btn.dataset.freeHour), formHours(form)));
+                    form.querySelector('input[name=preferredHour]').focus();
+                };
+            });
+            return;
+        }
+
+        // אין התנגשות בשעה שנבחרה — רק מעירים על המשך שמתנגש.
+        const span = hour === null ? [] : hoursOf(hour, formHours(form));
+        const spill = span
+            .map(h => ({ hour: h, busy: busyFor.items.find(b => b.hour === h) }))
+            .find(x => x.busy);
+        if (spill) {
+            box.className = 'task-hour-hint is-conflict';
+            box.textContent =
+                `המשימה נמשכת ל־${hh(spill.hour)}, וכבר יש שם ${spill.busy.kind === 'appointment' ? 'פגישה' : 'משימה'}` +
+                ` (${spill.busy.label}). אפשר לקצר את המשך או לבחור שעה מוקדמת יותר.`;
+            return;
+        }
+
+        box.className = 'task-hour-hint';
+        box.textContent = '';
+    }
+
+    // בודק את הטופס ומחזיר את ההתנגשות הראשונה (או null).
+    // נקרא לפני שליחה — כדי שלא יהיה ניסיון שמירה כשל.
+    function checkFormClash(form) {
+        const dateVal = dateOnlyKey(form.querySelector('input[name=dueDate]')?.value);
+        const hour = formHour(form);
+        if (!dateVal || hour === null) return null;
+        return clashOf(hour, formHours(form)) || null;
+    }
+
+
     function attachAddToDay() {
         $$('[data-add-to-day]').forEach(btn => {
             btn.onclick = () => openTaskForDay(btn.dataset.addToDay);
@@ -350,44 +454,35 @@ document.addEventListener('DOMContentLoaded', () => {
             if (dateInput.__syncDisplay) dateInput.__syncDisplay();
         }
 
-        // 2. שעה מוצעת — השעה הפנויה הבאה באותו יום (אופציונלי, לא חוסם)
         const hourHint = $('#task-hour-hint');
-        if (hourHint) hourHint.textContent = '';
+        if (hourHint) { hourHint.textContent = ''; hourHint.className = 'task-hour-hint'; }
 
         dlg.showModal();
 
+        // 2. השעות התפוסות ביום — קודם כל, כי הן קובעות מה מוצע.
+        busyFor = { date: '', items: [] };
+        await loadBusyHours(dayKey);
+
+        // 3. שעה מוצעת — השעה הפנויה הראשונה, שהמשך שלה גם הוא פנוי.
+        const hourInput = form.querySelector('input[name=preferredHour]');
+        if (hourInput && !hourInput.value) {
+            for (let h = 8; h <= 20; h++) {
+                if (!clashOf(h, 2)) {                       // ברירת מחדל: משימה של שעתיים
+                    hourInput.value = hh(h);
+                    form.querySelector('select[name=preferredPartOfDay]').value = String(hourToPart(h));
+                    break;
+                }
+            }
+        }
+
+        // 4. הצעות של בעלות מקצוע — מידע בלבד, לא חוסם.
         try {
             const day = await Api.get(`/availability/day?date=${dayKey}`);
             const slots = day?.slots || [];
-
-            // שעה מוצעת: אם יש סלוט פנוי — שנת ההתחלה שלו (בשעון ישראל)
-            const free = slots.find(s => s.status === 'Available');
-            const hourInput = form.querySelector('input[name=preferredHour]');
-            if (free && hourInput && !hourInput.value) {
-                const localHour = Number(new Intl.DateTimeFormat('en-GB', {
-                    timeZone: 'Asia/Jerusalem', hour: '2-digit', hour12: false
-                }).format(new Date(free.startTimeUtc)));
-
-                hourInput.value = `${String(localHour).padStart(2, '0')}:00`;
-                form.querySelector('select[name=preferredPartOfDay]').value =
-                    String(hourToPart(localHour));
-            }
-
-            // 3. מידע למשתמשת: כמה תפוס, כמה פנוי
-            if (hourHint) {
+            if (hourHint && slots.length && !formHour(form)) {
                 const freeN = slots.filter(s => s.status === 'Available').length;
                 const busyN = slots.filter(s => s.status !== 'Available').length;
-                if (!slots.length) {
-                    hourHint.textContent = 'אין חלונות של בעלות מקצוע ביום זה.';
-                } else {
-                    hourHint.textContent =
-                        `${freeN} חלונות פנויים · ${busyN} תפוסים ביום זה`;
-                    if (free) {
-                        const t = new Date(free.startTimeUtc).toLocaleTimeString('he-IL',
-                            { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' });
-                        hourHint.textContent += ` · פנוי מ־${t}`;
-                    }
-                }
+                hourHint.textContent = `${freeN} חלונות פנויים · ${busyN} תפוסים ביום זה`;
             }
         } catch {
             // אין הרשאה או כשל — הטופס עדיין עובד, פשוט בלי הצעה
@@ -627,7 +722,64 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#next-page').addEventListener('click', () => { if (page < totalPages) { page++; loadTasks(); } });
 
     // ===== New task =====
-    $('#add-task-btn').addEventListener('click', () => $('#task-dialog').showModal());
+    $('#add-task-btn').addEventListener('click', async () => {
+        const form = $('#task-form');
+        form.reset();
+        form.querySelector('#task-hour-hint').className = 'task-hour-hint';
+        form.querySelector('#task-hour-hint').textContent = '';
+        // התאריך ריק בפתיחה — משתמשים ב"היום" כברירת מחדל, כדי שהצעות
+        // השעות הפנויות יופיעו מיד ולא אחרי בחירת תאריך.
+        const dateInput = form.querySelector('input[name=dueDate]');
+        if (dateInput && !dateInput.value) {
+            const t = todayKey();
+            dateInput.value = t;
+            if (dateInput.__syncDisplay) dateInput.__syncDisplay();
+        }
+        $('#task-dialog').showModal();
+        busyFor = { date: '', items: [] };
+        await loadBusyHours(dateOnlyKey(dateInput?.value));
+    });
+
+    // --- בדיקת התנגשות חיה בתוך טופס המשימה ---
+    // כל שינוי בתאריך, בשעה או במשך — בודקים מחדש. התאריך המשתנה טוען
+    // מחדש את השעות התפוסות של אותו יום.
+    (function wireTaskFormClash() {
+        const form = $('#task-form');
+        const hourField = form.querySelector('input[name=preferredHour]');
+        const hoursField = form.querySelector('input[name=estimatedHours]');
+        const dateField = form.querySelector('input[name=dueDate]');
+        if (!form || !hourField) return;
+
+        let timer = null;
+        const recheck = async (loadDate = false) => {
+            if (loadDate) {
+                const k = dateOnlyKey(dateField.value);
+                if (k !== busyFor.date) {
+                    busyFor = { date: '', items: [] };
+                    await loadBusyHours(k);
+                }
+            }
+            renderHourHint(form, checkFormClash(form));
+        };
+
+        const schedule = (loadDate) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => recheck(loadDate), 120);
+        };
+
+        hourField.addEventListener('input', () => schedule(false));
+        hourField.addEventListener('change', () => schedule(false));
+        hoursField.addEventListener('input', () => schedule(false));
+        dateField.addEventListener('input', () => schedule(true));
+        dateField.addEventListener('change', () => schedule(true));
+
+        // חלק היום נגזר מהשעה — לא משאירים סתירה בין השניים.
+        hourField.addEventListener('change', () => {
+            const h = formHour(form);
+            const sel = form.querySelector('select[name=preferredPartOfDay]');
+            if (h !== null && sel) sel.value = String(hourToPart(h));
+        });
+    })();
 
     // כפתור "ביטול" בכל דיאלוג סוגר את הדיאלוג שהוא עצמו שייך אליו.
     // בעבר כולם סגרו את #task-dialog — ולכן בדיאלוגים האחרים הכפתור לא עשה דבר.
@@ -639,6 +791,21 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#task-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
+
+    // בדיקה מול השעות התפוסות — לפני שליחה. אם השעה תפוסה, לא שולחים
+    // בכלל: מציגים את השעה ואומרים מה פנוי. השרת בודק שוב בכל מקרה.
+    const form = e.target;
+    const wantedDate = dateOnlyKey(f.get('dueDate'));
+    if (wantedDate !== busyFor.date) await loadBusyHours(wantedDate);
+    const clash = checkFormClash(form);
+    if (clash) {
+        renderHourHint(form, clash);
+        form.querySelector('input[name=preferredHour]')?.focus();
+        const what = clash.busy.kind === 'appointment' ? 'פגישה' : 'משימה';
+        toast(`ב־${hh(clash.hour)} כבר יש ${what} ביום זה`, 'error');
+        return;
+    }
+
     try {
         await Api.post('/tasks', {
             title: f.get('title'),
@@ -651,10 +818,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         $('#task-dialog').close();
         e.target.reset();
+        busyFor = { date: '', items: [] };      // המשימה החדשה תופסת שעה עכשיו
         page = 1;
         toast('המשימה נוספה', 'success');
         loadTasks();
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+        // 409 מהשרת = השעה נתפסה בינתיים (לשונית אחרת/מכשיר אחר).
+        if (err.status === 409) {
+            busyFor = { date: '', items: [] };
+            await loadBusyHours(wantedDate);
+            renderHourHint(form, checkFormClash(form));
+        }
+        toast(err.message, 'error');
+    }
 });
 // ===== Reminders =====
     // דף הבית = המשימות שלי. החתונה מוצגת פעם אחת ורק למי שיש לה חתונה רשומה.

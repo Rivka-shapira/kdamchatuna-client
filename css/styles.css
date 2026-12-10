@@ -1710,3 +1710,34 @@ select {
     border-radius: var(--r-sm);
     border-inline-start: 3px solid var(--gold);
 }
+
+/* התנגשות שעות — אותו שפה ויזואלית של שגיאה בשדות אחרים */
+.task-hour-hint.is-conflict {
+    color: var(--danger);
+    background: var(--danger-bg);
+    border-color: var(--blush);
+    border-inline-start-color: var(--danger);
+}
+.task-hour-hint .hint-warn {
+    font-weight: 700;
+    margin-inline-end: 2px;
+}
+.free-hour {
+    display: inline-block;
+    margin: 2px 2px 0;
+    padding: 2px 8px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--rose-ink);
+    background: var(--white);
+    border: 1px solid var(--rose-mid);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.free-hour:hover,
+.free-hour:focus-visible {
+    background: var(--rose-mid);
+    color: var(--white);
+    outline: none;
+}
