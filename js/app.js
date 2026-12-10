@@ -134,7 +134,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const isBride = $('#role-select').value === '1';
         $$('.bride-only').forEach(el => {
             el.style.display = isBride ? '' : 'none';
-            const input = el.querySelector('input');
+            // שדה התאריך המקורי (type=date) הוא זה שנשלח. השדה הנראה
+            // (datefield-display) אינו נדרש — אחרת ולנטיציית הדפדפן הייתה
+            // דורשת שיהיה בו טקסט, וחוסמת אישור של תאריך מהבורר.
+            const input = el.querySelector('input[type="date"]');
             if (input) input.required = isBride;
         });
     };
