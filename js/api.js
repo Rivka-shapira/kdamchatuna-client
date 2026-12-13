@@ -214,10 +214,10 @@ const API_BASE = (() => {
         const text = document.createElement('input');
         text.type = 'text';
         text.className = 'datefield-display';
-        text.placeholder = 'יום/חודש/שנה';
+        text.placeholder = 'יום/חודש/שנה  או  י״ד כסלו תשפ״ז';
         text.inputMode = 'numeric';
         text.autocomplete = 'off';
-        text.dir = 'ltr';
+        text.dir = 'auto';
         // לא נדרש בעצמו: ה-input המקורי (שהוא זה שישלח) הוא זה שנדרש.
         // אחרת ולנטיציית HTML הייתה חוסמת שליחה של התאריך עד שהוקלד —
         // ומנעה אישור של תאריך שנבחר בבורר.
@@ -304,6 +304,21 @@ const API_BASE = (() => {
             if (composing) return;
             const shown = text.value;
 
+            // --- מסלול עברי ---
+            // אם מה שהוקלד נראה כמו תאריך עברי ("י״ד כסלו תשפ״ז", "25 כסלו 5787")
+            // — לא מפרשים ספרות-ולוכסנים, אלא מפרסרים ישירות וכותבים ISO
+            // לשדה הנסתר. התצוגה נשארת בדיוק מה שהוקלד (עד ה-blur, שמסדר
+            // אותה לפורמט תקני) כדי שהספרות לא "יקפצו" באמצע ההקלדה.
+            const hd = window.HebrewDate;
+            if (hd && typeof hd.looksHebrew === 'function' && hd.looksHebrew(shown)) {
+                const parsed = hd.parse(shown);
+                input.value = parsed ? parsed.iso : '';
+                text.__lastShown = shown;
+                text.classList.toggle('is-invalid', !parsed && shown.trim().length > 4);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                return;
+            }
+
             // כמה ספרות יש בכל אחת מהמחרוזות, ואיפה ההבדל הראשון
             let i = 0;
             while (i < shown.length && i < text.__lastShown?.length
@@ -338,6 +353,27 @@ const API_BASE = (() => {
         });
 
         text.addEventListener('blur', () => {
+            // תאריך עברי — מנרמלים לתצוגה התקנית 'י״ד כסלו תשפ״ז'
+            const hd = window.HebrewDate;
+            if (hd && hd.looksHebrew(text.value)) {
+                const parsed = hd.parse(text.value);
+                if (parsed) {
+                    typed = parsed.iso.replaceAll('-', '');
+                    input.value = parsed.iso;
+                    // תצוגה: לפי ההעדפה של המשתמשת (עברי / לועזי / שתי הצורות)
+                    text.value = window.KdamPrefs
+                        ? window.KdamPrefs.format(parsed.iso, { withWeekday: false })
+                        : hd.format(parsed.iso);
+                    text.__lastShown = text.value;
+                    text.classList.remove('is-invalid');
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                } else if (text.value.trim()) {
+                    input.value = '';
+                    text.classList.add('is-invalid');
+                }
+                return;
+            }
+
             const p = parseParts(typed);
             if (!p) { text.classList.remove('is-invalid'); return; }
             const iso = partsToIso(p);
@@ -395,7 +431,14 @@ const API_BASE = (() => {
         // נכתבת על גבי התאריך הקודם.
         input.__syncDisplay = () => {
             typed = (input.value || '').replace(/\D/g, '').slice(0, 8);
-            text.value = isoToDisplay(input.value);
+            // שדה ריק — מציגים ריק, ולא מפרסרים '' כעברי
+            if (!input.value) {
+                text.value = '';
+            } else if (window.KdamPrefs) {
+                text.value = window.KdamPrefs.format(input.value, { withWeekday: false });
+            } else {
+                text.value = isoToDisplay(input.value);
+            }
             text.__lastShown = text.value;
             text.classList.remove('is-invalid');
         };

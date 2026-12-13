@@ -95,6 +95,14 @@
             <div id="search-results" class="search-results" hidden></div>
         </div>
         <div class="topbar-right">
+            <label class="datefmt" title="בחירת סגנון התאריכים בכל האתר">
+                <span class="datefmt-label">תאריך</span>
+                <select id="date-format-select" aria-label="סגנון תצוגת תאריכים">
+                    <option value="gregorian">לועזי</option>
+                    <option value="hebrew">עברי</option>
+                    <option value="both">שתי הצורות</option>
+                </select>
+            </label>
             <button id="today-btn" class="btn-ghost today-btn" title="מה קורה היום ומחר">
                 <span aria-hidden="true">☀</span> היום שלי
             </button>
@@ -419,6 +427,8 @@
 </dialog>
 
 <script src="config.js"></script>
+<script src="js/hebrew-date.js"></script>
+<script src="js/prefs.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
 <script src="js/admin.js"></script>

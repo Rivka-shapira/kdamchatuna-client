@@ -336,10 +336,11 @@ select {
     font: inherit;
     font-size: 15px;
     color: var(--ink);
-    direction: ltr;            /* DD/MM/YYYY — לועזית, שמאל→ימין */
-    text-align: left;
-    unicode-bidi: isolate;
-    letter-spacing: .4px;
+    /* יום/חודש/שנה — לועזית, שמאל→ימין. תאריך עברי ("י״ד כסלו תשפ״ז")
+       מסודר מימין; השדה יישור לפי התוכן כדי ששני הפורמטים ייראו נכון. */
+    text-align: start;
+    unicode-bidi: plaintext;
+    letter-spacing: .2px;
 }
 .datefield-display::placeholder { color: var(--ink-mute); font-weight: 300; }
 .datefield:hover .datefield-display { border-color: var(--rose); }
@@ -379,6 +380,31 @@ select {
 /* ה-input המקורי — מוסתר לגמרי אך נשאר בטופס; מחזיק ISO עבור FormData. */
 .datefield-native {
     display: none !important;
+}
+
+/* ---- בורר סגנון התאריכים בסרגל העליון ---- */
+.datefmt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ink-soft);
+}
+.datefmt-label { white-space: nowrap; }
+.datefmt select {
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--white);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 4px 8px;
+    cursor: pointer;
+}
+.datefmt select:focus-visible {
+    outline: none;
+    border-color: var(--rose-deep);
+    box-shadow: 0 0 0 3px rgba(142, 92, 107, .12);
 }
 
 /* ---- שורת "הישארי מחוברת" ---- */

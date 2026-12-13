@@ -16,8 +16,11 @@ document.addEventListener('DOMContentLoaded', () => {
         el._t = setTimeout(() => el.className = 'toast', 3600);
     };
 
-    const fmtDate = iso => new Date(iso).toLocaleDateString('he-IL',
-        { weekday: 'short', day: 'numeric', month: 'long' });
+    // תאריך לפי העדפת המשתמשת (לועזי / עברי / שתי הצורות). יום בשבוע
+    // מוצג רק בלועזי — בעברי "כ״ה כסלו" הוא התצוגה המקובלת.
+    const fmtDate = iso => window.KdamPrefs
+        ? window.KdamPrefs.format(iso, { withWeekday: true })
+        : new Date(iso).toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'long' });
     const fmtTime = iso => new Date(iso).toLocaleTimeString('he-IL',
         { hour: '2-digit', minute: '2-digit' });
     const fmtDateTime = iso => `${fmtDate(iso)} · ${fmtTime(iso)}`;
@@ -171,6 +174,32 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     $('#logout-btn').addEventListener('click', () => { Api.clearAuth(); window.location.reload(); });
+
+    // בורר סגנון התאריך. משנה את ההעדפה ומרענן את התצוגה הנוכחית —
+    // בלי טעינת עמוד מחדש (הנתונים כבר בזיכרון).
+    (() => {
+        const sel = $('#date-format-select');
+        if (!sel || !window.KdamPrefs) return;
+        sel.value = window.KdamPrefs.get();
+        // הבורר שייך לסרגל של האפליקציה — מוסתר כל עוד לא התחברו
+        const syncVisibility = () => {
+            sel.parentElement.style.display = currentUser && Api.token() ? '' : 'none';
+        };
+        syncVisibility();
+        // enterApp נקרא אחרי התחברות — הפעם שבאמת צריך להציג
+        window.__syncDateFormatVisibility = syncVisibility;
+        sel.addEventListener('change', () => {
+            window.KdamPrefs.set(sel.value);
+            // מרעננים את התצוגה הפעילה — הטעינה מחדש מציירת מחדש
+            // את כל התאריכים לפי ההעדפה החדשה.
+            const active = $('.nav-btn.active');
+            if (active) active.click();
+            // שדות התאריך שבטופסי הדיאלוג — מתעדכנים מה-ISO שבתוכם
+            $$('input[type="date"].datefield-native').forEach(i => {
+                if (typeof i.__syncDisplay === 'function') i.__syncDisplay();
+            });
+        });
+    })();
 
     $$('.tab').forEach(t => t.addEventListener('click', () => {
         $$('.tab').forEach(x => x.classList.remove('active'));
@@ -628,8 +657,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // ===== לוח מחוונים — "הדרך אל החופה" =====
     async function loadHero() {
         const hero = $('#wedding-hero');
-        if (!hero || heroLoaded) return;
+        if (!hero) return;
         try {
+            // תמיד שולפים מחדש — התאריך בכותרת מוצג לפי העדפה שיכולה
+            // להשתנות (עברי / לועזי / שתי הצורות), ולכן אסור לשמור תצוגה.
             const w = await Api.get('/weddings/mine');
             if (!w) { hero.hidden = true; return; }
 
@@ -638,9 +669,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const days = w.daysUntilWedding;
             $('#hero-days').textContent = days > 0 ? days : 0;
 
-            const [y, m, d] = String(w.weddingDate).split('-').map(Number);
-            $('#hero-date').textContent = new Date(y, m - 1, d)
-                .toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+            $('#hero-date').textContent = window.KdamPrefs
+                ? window.KdamPrefs.format(w.weddingDate, { long: true })
+                : new Date(w.weddingDate).toLocaleDateString('he-IL',
+                    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
             const pct = Math.max(0, Math.min(100, Math.round(w.progressPercent)));
             $('#hero-percent').textContent = pct + '%';
@@ -1270,6 +1302,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const chip = $('#user-name');
         chip.textContent = currentUser?.fullName || '';
         chip.hidden = !chip.textContent;
+        if (typeof window.__syncDateFormatVisibility === 'function') window.__syncDateFormatVisibility();
         const role = currentUser?.role;
 
         // כלות רואות משימות/לוח/ארכיון/פגישות. בעלות מקצוע — סלוטים בלבד.
