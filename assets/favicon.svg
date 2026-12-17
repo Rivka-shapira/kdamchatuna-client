@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="קדם חתונה">
+  <!-- לוגו האתר — עיגול ורוד עמוק, טבעת זהב וכוכב קרם.
+       משמש כ-favicon בכרטיסייה, במועדפים וב-iPhone Home Screen.
+       הרקע מלא (לא שקוף) כדי שיהיה קריא גם על רקע כהה של לשונית. -->
+  <defs>
+    <radialGradient id="rose" cx="36%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#ab7a86"/>
+      <stop offset="100%" stop-color="#6b4350"/>
+    </radialGradient>
+  </defs>
+
+  <circle cx="32" cy="32" r="32" fill="url(#rose)"/>
+  <circle cx="32" cy="32" r="29.2" fill="none" stroke="#d7c3a1" stroke-width="1.8"/>
+
+  <!-- כוכב בעל ארבע קרניים — כמו סמל המותג שבכותרת, בקרם -->
+  <path d="M32 8
+           C34.6 24.5 38.5 27.4 55 30
+           38.5 32.6 34.6 35.5 32 52
+           29.4 35.5 25.5 32.6 9 30
+           25.5 27.4 29.4 24.5 32 8 Z"
+        fill="#fbf7f2"/>
+</svg>
